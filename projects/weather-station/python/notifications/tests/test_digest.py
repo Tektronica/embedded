@@ -73,8 +73,8 @@ class DigestBuilderTests(unittest.TestCase):
 
         self.assertEqual(notification.subject, "Weather station summary for 2026-10-20")
         self.assertIn("Temperature and humidity (sensor-am2302)", body)
-        self.assertIn("Latest:          20.0 °C (2026-10-20 06:00 UTC)", body)
-        self.assertIn("Latest:          40.0 % (2026-10-20 06:00 UTC)", body)
+        self.assertIn("Latest: 20.0 °C (68.0 °F) at 2026-10-20 06:00 UTC", body)
+        self.assertIn("Latest: 40.0 % at 2026-10-20 06:00 UTC", body)
 
     def test_fahrenheit_default_converts_values_and_the_change_since_yesterday(self) -> None:
         history = {
@@ -82,14 +82,18 @@ class DigestBuilderTests(unittest.TestCase):
                 temperature(10, NOW - timedelta(hours=25)),
                 temperature(20, NOW - timedelta(hours=1)),
             ],
-            RELATIVE_HUMIDITY.property_id: [humidity(0.40, NOW - timedelta(hours=1))],
+            RELATIVE_HUMIDITY.property_id: [
+                humidity(0.30, NOW - timedelta(hours=25)),
+                humidity(0.40, NOW - timedelta(hours=1)),
+            ],
         }
 
         body = DigestBuilder(ReaderStub(history), FAHRENHEIT).build(NOW).body
 
-        self.assertIn("Latest:          68.0 °F (2026-10-20 06:00 UTC)", body)
-        self.assertIn("Latest:          40.0 % (2026-10-20 06:00 UTC)", body)
+        self.assertIn("Latest: 68.0 °F (20.0 °C) at 2026-10-20 06:00 UTC", body)
+        self.assertIn("Latest: 40.0 % at 2026-10-20 06:00 UTC", body)
         self.assertIn("Since yesterday: +18.0 °F", body)
+        self.assertIn("Since yesterday: +10.0 percentage points", body)
 
     def test_last_reading_time_is_shown_in_the_local_zone_of_now(self) -> None:
         body = self.build_body(
@@ -97,9 +101,9 @@ class DigestBuilderTests(unittest.TestCase):
             LOCAL_NOW,
         )
 
-        self.assertIn("(2026-10-20 06:00 UTC-05:00)", body)
+        self.assertIn("2026-10-20 06:00 UTC-05:00", body)
 
-    def test_last_24_hours_reports_min_mean_and_max_and_ignores_older_readings(self) -> None:
+    def test_last_24_hours_reports_minimum_and_maximum_and_ignores_older_readings(self) -> None:
         body = self.build_body({
             TEMPERATURE.property_id: [
                 temperature(0, NOW - timedelta(hours=30)),
@@ -109,7 +113,7 @@ class DigestBuilderTests(unittest.TestCase):
             ],
         })
 
-        self.assertIn("Last 24 h:       min 10.0, mean 20.0, max 30.0 °C", body)
+        self.assertIn("24 h (min/max): 10.0 / 30.0 °C (50.0 / 86.0 °F)", body)
 
     def test_change_since_yesterday_uses_reading_closest_to_24_hours_before_latest(self) -> None:
         latest_at = NOW - timedelta(hours=1)
@@ -122,7 +126,7 @@ class DigestBuilderTests(unittest.TestCase):
             ],
         })
 
-        self.assertIn("Since yesterday: +8.0 °C", body)
+        self.assertIn("Since yesterday: +8.0 °C (+14.4 °F)", body)
 
     def test_change_since_yesterday_can_be_negative(self) -> None:
         latest_at = NOW - timedelta(hours=1)
@@ -133,7 +137,7 @@ class DigestBuilderTests(unittest.TestCase):
             ],
         })
 
-        self.assertIn("Since yesterday: -5.0 °C", body)
+        self.assertIn("Since yesterday: -5.0 °C (-9.0 °F)", body)
 
     def test_change_since_yesterday_is_omitted_when_no_reading_is_within_tolerance(self) -> None:
         latest_at = NOW - timedelta(hours=1)
@@ -156,7 +160,7 @@ class DigestBuilderTests(unittest.TestCase):
             ],
         })
 
-        self.assertIn("Since yesterday: +10.0 °C", body)
+        self.assertIn("Since yesterday: +10.0 °C (+18.0 °F)", body)
 
     def test_daily_table_groups_by_local_day_across_the_midnight_boundary(self) -> None:
         body = self.build_body(
@@ -172,9 +176,9 @@ class DigestBuilderTests(unittest.TestCase):
             LOCAL_NOW,
         )
 
-        self.assertIn("2026-10-18  high   10.0  low   10.0 °C", body)
-        self.assertIn("2026-10-19  high   18.0  low    5.0 °C", body)
-        self.assertIn("2026-10-20  high   12.0  low    7.0 °C", body)
+        self.assertIn("2026-10-18: 10.0 / 10.0 °C (50.0 / 50.0 °F)", body)
+        self.assertIn("2026-10-19: 5.0 / 18.0 °C (41.0 / 64.4 °F)", body)
+        self.assertIn("2026-10-20: 7.0 / 12.0 °C (44.6 / 53.6 °F)", body)
 
     def test_daily_table_is_oldest_first_skips_empty_days_and_covers_seven_local_days(self) -> None:
         def at_noon(day: int) -> datetime:
@@ -189,7 +193,7 @@ class DigestBuilderTests(unittest.TestCase):
             ],
         })
 
-        rows = [line.split()[0] for line in body.splitlines() if line.strip().startswith("2026-")]
+        rows = [line.split()[0].rstrip(":") for line in body.splitlines() if line.strip().startswith("2026-")]
         self.assertEqual(rows, ["2026-10-14", "2026-10-16", "2026-10-20"])
 
     def test_series_is_requested_with_a_limit_that_covers_seven_days_of_minute_data(self) -> None:
@@ -213,9 +217,9 @@ class DigestBuilderTests(unittest.TestCase):
             TEMPERATURE.property_id: [temperature(20, NOW - timedelta(days=10))],
         })
 
-        self.assertIn("Last 24 h:       min 20.0, mean 20.0, max 20.0 °C", body)
+        self.assertIn("24 h (min/max): 20.0 / 20.0 °C (68.0 / 68.0 °F)", body)
         self.assertNotIn("Since yesterday", body)
-        self.assertNotIn("Daily high and low", body)
+        self.assertNotIn("Daily (min/max)", body)
 
     def test_sensor_without_readings_says_no_readings_yet(self) -> None:
         body = self.build_body({TEMPERATURE.property_id: []})

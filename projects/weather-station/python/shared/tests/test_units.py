@@ -1,7 +1,14 @@
 import unittest
 
 from weather_station.shared.registry import PRESSURE, RELATIVE_HUMIDITY, TEMPERATURE
-from weather_station.shared.units import CELSIUS, FAHRENHEIT, UNIT_SYSTEMS, unit_system_for_code
+from weather_station.shared.units import (
+    CELSIUS,
+    FAHRENHEIT,
+    UNIT_SYSTEMS,
+    format_property_range,
+    format_property_value,
+    unit_system_for_code,
+)
 
 
 class ConversionTests(unittest.TestCase):
@@ -25,6 +32,29 @@ class ConversionTests(unittest.TestCase):
     def test_default_display_value_round_trips_through_si(self) -> None:
         self.assertAlmostEqual(TEMPERATURE.si_value(35.0), 308.15)
         self.assertAlmostEqual(PRESSURE.si_value(1013.0), 101300.0)
+
+    def test_temperature_value_formats_both_temperature_units(self) -> None:
+        self.assertEqual(format_property_value(TEMPERATURE, CELSIUS, 20.0), "20.0 °C (68.0 °F)")
+        self.assertEqual(format_property_value(TEMPERATURE, FAHRENHEIT, 68.0), "68.0 °F (20.0 °C)")
+
+    def test_temperature_delta_formats_both_temperature_units(self) -> None:
+        self.assertEqual(format_property_value(TEMPERATURE, CELSIUS, 2.0, delta=True), "+2.0 °C (+3.6 °F)")
+        self.assertEqual(format_property_value(TEMPERATURE, CELSIUS, -2.0, delta=True), "-2.0 °C (-3.6 °F)")
+        self.assertEqual(format_property_value(TEMPERATURE, FAHRENHEIT, 3.6, delta=True), "+3.6 °F (+2.0 °C)")
+        self.assertEqual(format_property_value(TEMPERATURE, FAHRENHEIT, -3.6, delta=True), "-3.6 °F (-2.0 °C)")
+
+    def test_temperature_range_formats_both_temperature_units(self) -> None:
+        self.assertEqual(
+            format_property_range(TEMPERATURE, CELSIUS, 10.0, 30.0),
+            "10.0 / 30.0 °C (50.0 / 86.0 °F)",
+        )
+        self.assertEqual(
+            format_property_range(TEMPERATURE, FAHRENHEIT, 50.0, 86.0),
+            "50.0 / 86.0 °F (10.0 / 30.0 °C)",
+        )
+
+    def test_non_temperature_value_does_not_add_an_alternate_unit(self) -> None:
+        self.assertEqual(format_property_value(RELATIVE_HUMIDITY, CELSIUS, 40.0), "40.0 %")
 
 
 class LookupTests(unittest.TestCase):
