@@ -1,6 +1,15 @@
 # Email Digest
 
-`weather-digest.timer` runs `weather-digest.service` every day at 07:00. The service sends one email, then exits. For each property it lists the latest reading, the 24-hour min, mean, and max, the change since the same time yesterday, and a 7-day daily high and low. It reads `email` settings from `config.json` and `SMTP_USER` and `SMTP_PASSWORD` from `.env`, both in `projects/weather-station/python`.
+`weather-digest.timer` runs `weather-digest.service` every day at 07:00. The service sends one email, then exits. For each property it lists the latest reading, the 24-hour minimum and maximum, the change since the same time yesterday, and 7-day daily minimums and maximums. It reads `email` settings from `config.json` and `SMTP_USER` and `SMTP_PASSWORD` from `.env`, both in `projects/weather-station/python`.
+
+Temperature readings use `display.temperature_unit` as the primary unit. When the setting is Celsius, the digest also shows Fahrenheit in parentheses; when it is Fahrenheit, it also shows Celsius. Other properties keep their normal units and do not show an alternate scale.
+
+```text
+Latest: 20.0 °C (68.0 °F)
+24 h (min/max): 10.0 / 30.0 °C (50.0 / 86.0 °F)
+Daily (min/max)
+2026-10-19: 5.0 / 18.0 °C (41.0 / 64.4 °F)
+```
 
 ## Set up Gmail
 
