@@ -3,8 +3,8 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from weather_station.notifications.contracts import Notification
 from weather_station.shared.contracts import MeasurementReader
-from weather_station.shared.registry import get_property_definition, get_sensor_definition
-from weather_station.shared.units import UnitSystem
+from weather_station.shared.registry import PropertyDefinition, get_property_definition, get_sensor_definition
+from weather_station.shared.units import UnitSystem, format_property_range, format_property_value
 
 DIGEST_WINDOW = timedelta(hours=24)
 DAILY_TABLE_DAYS = 7
@@ -27,12 +27,12 @@ class DailyRange:
 
 @dataclass(frozen=True)
 class PropertySummary:
+    property: PropertyDefinition
     label: str
     unit: str
     latest: float
     observed_at: datetime
     minimum: float
-    mean: float
     maximum: float
     change_since_yesterday: float | None
     daily_ranges: tuple[DailyRange, ...]
@@ -50,7 +50,7 @@ class DigestBuilder:
         for sensor_id, sensor_type in self._reader.registered_sensors():
             summaries = self._summaries(sensor_id, sensor_type, now)
             label = get_sensor_definition(sensor_type).label
-            sections.append(_format_section(sensor_id, label, summaries))
+            sections.append(_format_section(sensor_id, label, summaries, self._units))
         body = "\n\n".join(sections) if sections else "No sensors have reported yet."
         return Notification(
             subject=f"Weather station summary for {now:%Y-%m-%d}",
@@ -73,12 +73,12 @@ class DigestBuilder:
             last_day = [item.value for item in history if item.observed_at >= window_start]
             summaries.append(
                 PropertySummary(
+                    property=prop,
                     label=prop.label,
                     unit=self._units.unit(prop),
                     latest=latest.value,
                     observed_at=latest.observed_at.astimezone(now.tzinfo),
                     minimum=min(last_day, default=latest.value),
-                    mean=sum(last_day) / len(last_day) if last_day else latest.value,
                     maximum=max(last_day, default=latest.value),
                     change_since_yesterday=_change_since_yesterday(latest, history),
                     daily_ranges=_daily_ranges(history, now),
@@ -112,28 +112,41 @@ def _daily_ranges(history: list[Reading], now: datetime) -> tuple[DailyRange, ..
     )
 
 
-def _format_section(sensor_id: str, label: str, summaries: list[PropertySummary]) -> str:
+def _format_section(
+    sensor_id: str,
+    label: str,
+    summaries: list[PropertySummary],
+    units: UnitSystem,
+) -> str:
     if not summaries:
         return f"{label} ({sensor_id})\n  No readings yet."
     lines = [f"{label} ({sensor_id})"]
     for item in summaries:
-        lines.extend(_format_property(item))
+        lines.extend(_format_property(item, units))
     return "\n".join(lines)
 
 
-def _format_property(item: PropertySummary) -> list[str]:
-    unit = f" {item.unit}" if item.unit else ""
+def _format_property(item: PropertySummary, units: UnitSystem) -> list[str]:
+    latest = format_property_value(item.property, units, item.latest)
+    last_day = format_property_range(item.property, units, item.minimum, item.maximum)
     lines = [
-        f"  {item.label}",
-        f"    Latest:          {item.latest:.1f}{unit} ({item.observed_at:%Y-%m-%d %H:%M %Z})",
-        f"    Last 24 h:       min {item.minimum:.1f}, mean {item.mean:.1f}, max {item.maximum:.1f}{unit}",
+        "",
+        item.label,
+        f"Latest: {latest} at "
+        f"{item.observed_at:%Y-%m-%d %H:%M %Z}",
+        f"24 h (min/max): {last_day}",
     ]
+
     if item.change_since_yesterday is not None:
-        lines.append(f"    Since yesterday: {item.change_since_yesterday:+.1f}{unit}")
+        change = format_property_value(item.property, units, item.change_since_yesterday, delta=True)
+        if item.unit == "%":
+            change = f"{item.change_since_yesterday:+.1f} percentage points"
+        lines.append(f"Since yesterday: {change}")
+
     if item.daily_ranges:
-        lines.append("    Daily high and low:")
+        lines.extend(["", "Daily (min/max)"])
         for daily in item.daily_ranges:
-            lines.append(
-                f"      {daily.day:%Y-%m-%d}  high {daily.high:6.1f}  low {daily.low:6.1f}{unit}"
-            )
+            daily_range = format_property_range(item.property, units, daily.low, daily.high)
+            lines.append(f"{daily.day:%Y-%m-%d}: {daily_range}")
+
     return lines
