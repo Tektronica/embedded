@@ -8,6 +8,15 @@ Check the `sensors.devices` model and options in `config.json`, wiring, power, I
 sudo journalctl -u weather-sensors.service -b --no-pager
 ```
 
+If the log says `The platform library 'gpiod' was not found`, rebuild the sensors environment so it installs the declared Linux dependency:
+
+```bash
+cd projects/weather-station/python
+sudo systemctl stop weather-sensors.service
+./init.sh services sensors
+sudo systemctl start weather-sensors.service
+```
+
 After changing hardware or `config.json`, restart the collector:
 
 ```bash
@@ -33,6 +42,8 @@ Verify `email.smtp_host`, `email.smtp_port`, and `email.recipients` in `config.j
 sudo systemctl start weather-digest.service
 sudo journalctl -u weather-digest.service -b --no-pager
 ```
+
+`SMTPServerDisconnected: Connection unexpectedly closed` during `SMTP_SSL` setup means the server closed the connection before authentication or message delivery. Confirm the host and implicit-TLS port (465), check network access from the Pi, and run the [SMTP check](../email-digest/README.md#check-the-smtp-settings). Missing credentials fail before an SMTP connection is attempted.
 
 Don't print or paste SMTP secrets into logs or issue reports.
 
