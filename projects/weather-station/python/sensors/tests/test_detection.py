@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 from weather_station.sensors.config import SensorConfig, parse_sensor_configs
 from weather_station.sensors.detection import SensorDetector
@@ -72,6 +73,14 @@ class SensorDetectorTests(unittest.TestCase):
 
 
 class SensorFactoryTests(unittest.TestCase):
+    def test_am2302_configured_gpio_is_passed_to_the_adapter(self) -> None:
+        config = SensorConfig("sensor-am2302", "am2302", {"gpio": 4})
+
+        with patch("weather_station.sensors.adapters.am2302.AM2302Sensor") as adapter:
+            SensorFactory().build(config)
+
+        adapter.assert_called_once_with(sensor_id="sensor-am2302", gpio_pin=4)
+
     def test_every_documented_model_has_a_builder(self) -> None:
         self.assertEqual(
             set(DEFAULT_BUILDERS),
