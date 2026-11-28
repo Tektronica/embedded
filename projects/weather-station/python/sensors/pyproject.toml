@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "weather-station-shared",
     "adafruit-circuitpython-dht",
+    "gpiod>=2.2.2,<3; sys_platform == 'linux'",
     "adafruit-circuitpython-ads1x15",
     "adafruit-circuitpython-bh1750",
     "adafruit-circuitpython-bme280",
