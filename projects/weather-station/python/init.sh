@@ -4,11 +4,11 @@ set -eu
 
 cd "$(dirname "$0")"
 
-ALL_SERVICES="sensors web notifications"
+ALL_SERVICES="acquisition web notifications"
 
 usage() {
   echo "Usage: ./init.sh dev" >&2
-  echo "       ./init.sh services [sensors] [web] [notifications]" >&2
+  echo "       ./init.sh services [acquisition] [web] [notifications]" >&2
   exit 1
 }
 
@@ -31,6 +31,12 @@ create_venv() {
   fi
 }
 
+prepare_egg_info_dirs() {
+  for package in "$@"; do
+    mkdir -p "$package/build"
+  done
+}
+
 install_into() {
   venv=$1
   shift
@@ -43,6 +49,7 @@ install_into() {
 
 init_dev() {
   create_venv .venv
+  prepare_egg_info_dirs shared acquisition web notifications
   install_into .venv -r requirements-dev.txt
   echo "Built .venv ($(.venv/bin/python --version))"
 }
@@ -57,6 +64,7 @@ init_services() {
   done
   for service in "$@"; do
     create_venv ".venv-$service"
+    prepare_egg_info_dirs shared "$service"
     install_into ".venv-$service" ./shared "./$service"
     echo "Built .venv-$service ($(".venv-$service/bin/python" --version))"
   done
@@ -67,7 +75,7 @@ copy_env_template() {
     echo "Kept existing .env"
   else
     cp .env.example .env
-    echo "Created .env from .env.example. Add SMTP credentials before starting notifications."
+    echo "Created .env from .env.example. Add credentials before starting notifications or pairing ESP32 sensors."
   fi
 }
 
