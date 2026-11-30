@@ -29,6 +29,7 @@ fp-info-cache
 .env.*
 !.env.example
 /projects/weather-station/python/config.json
+/projects/weather-station/python/.deploy/
 secrets.h
 *_secrets.h
 arduino_secrets.h

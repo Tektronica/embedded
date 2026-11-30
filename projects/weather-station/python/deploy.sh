@@ -1,6 +1,5 @@
 #!/bin/sh
-# Pulls the latest code, rebuilds the service environments, and installs and restarts the systemd units.
-# Run on the Pi as the user the services run as. The script calls sudo where it needs it.
+# Stages new service environments, then switches systemd to them with rollback on failure.
 set -eu
 
 TIMERS="weather-digest.timer weather-alarm.timer"
@@ -12,10 +11,219 @@ TIME_WAIT_UNIT=systemd-time-wait-sync.service
 TIME_WAIT_DROPIN_DIR=/etc/systemd/system/systemd-time-wait-sync.service.d
 UNIT_TEMPLATE_DIR=/home/pi/embedded/projects/weather-station/python
 
+maintenance_started=0
+environment_switch_started=0
+unit_install_started=0
+deployment_succeeded=0
+database_existed=0
+database_path=""
+database_backup=""
+release_id=""
+rollback_dir=""
+enabled_units=""
+
+usage() {
+  echo "Usage: ./deploy.sh [--refresh-dependencies]" >&2
+  exit 2
+}
+
+copy_database() {
+  python3 - "$1" "$2" <<'PY'
+import sqlite3
+import sys
+
+source = sqlite3.connect(sys.argv[1])
+destination = sqlite3.connect(sys.argv[2])
+try:
+    source.backup(destination)
+finally:
+    destination.close()
+    source.close()
+PY
+}
+
+restore_database() {
+  failed_database="${database_path}.failed-deploy-${release_id}"
+  restore_path="${database_path}.rollback-${release_id}"
+  if [ -f "$database_path" ]; then
+    if copy_database "$database_path" "$failed_database"; then
+      echo "Preserved the failed deployment database at $failed_database" >&2
+    else
+      echo "Could not preserve the failed deployment database at $failed_database." >&2
+    fi
+  fi
+  if copy_database "$database_backup" "$restore_path"; then
+    rm -f "$database_path-wal" "$database_path-shm"
+    mv "$restore_path" "$database_path"
+  else
+    echo "Could not restore the pre-deploy database from $database_backup." >&2
+  fi
+}
+
+freeze_environment() {
+  if command -v uv >/dev/null 2>&1; then
+    uv pip freeze --python "$1/bin/python"
+  else
+    "$1/bin/python" -m pip freeze
+  fi
+}
+
+capture_unit_state() {
+  state_dir=$1
+  mkdir -p "$state_dir/units"
+  : > "$state_dir/enabled"
+  : > "$state_dir/active"
+  for unit in $UNITS $LEGACY_ACQUISITION_UNIT $TIME_WAIT_UNIT; do
+    state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    printf '%s %s\n' "$unit" "${state:-not-found}" >> "$state_dir/enabled"
+    if systemctl is-active --quiet "$unit"; then
+      printf '%s\n' "$unit" >> "$state_dir/active"
+    fi
+    if [ "$unit" != "$TIME_WAIT_UNIT" ]; then
+      if [ -e "/etc/systemd/system/$unit" ]; then
+        sudo cp -p "/etc/systemd/system/$unit" "$state_dir/units/$unit"
+        sudo chown "$service_user" "$state_dir/units/$unit"
+      fi
+    fi
+  done
+  if [ -e "$TIME_WAIT_DROPIN_DIR/timeout.conf" ]; then
+    sudo cp -p "$TIME_WAIT_DROPIN_DIR/timeout.conf" "$state_dir/timeout.conf"
+    sudo chown "$service_user" "$state_dir/timeout.conf"
+    printf 'present\n' > "$state_dir/timeout-dropin"
+  else
+    printf 'missing\n' > "$state_dir/timeout-dropin"
+  fi
+  for unit in $TIMERS $BOOT_UNITS; do
+    if [ ! -e "/etc/systemd/system/$unit" ] || systemctl is-enabled --quiet "$unit"; then
+      enabled_units="$enabled_units $unit"
+    fi
+  done
+}
+
+restore_unit_files() {
+  state_dir=$1
+  for unit in $UNITS $LEGACY_ACQUISITION_UNIT; do
+    if [ -f "$state_dir/units/$unit" ]; then
+      sudo install -o root -g root -m 0644 "$state_dir/units/$unit" "/etc/systemd/system/$unit"
+    else
+      sudo rm -f "/etc/systemd/system/$unit"
+    fi
+  done
+  if [ -f "$state_dir/timeout-dropin" ] && [ "$(cat "$state_dir/timeout-dropin")" = "present" ]; then
+    sudo mkdir -p "$TIME_WAIT_DROPIN_DIR"
+    sudo install -o root -g root -m 0644 "$state_dir/timeout.conf" "$TIME_WAIT_DROPIN_DIR/timeout.conf"
+  else
+    sudo rm -f "$TIME_WAIT_DROPIN_DIR/timeout.conf"
+    sudo rmdir "$TIME_WAIT_DROPIN_DIR" 2>/dev/null || true
+  fi
+}
+
+restore_environment_links() {
+  state_dir=$1
+  for service in acquisition web notifications; do
+    stable=".venv-$service"
+    previous="$state_dir/previous-$service"
+    kind_file="$state_dir/environment-$service"
+    [ -f "$kind_file" ] || continue
+    if [ -L "$stable" ]; then
+      rm -f "$stable"
+    elif [ -e "$stable" ]; then
+      if [ -d "$stable" ]; then
+        rmdir "$stable" 2>/dev/null || true
+      fi
+    fi
+    kind=$(cat "$kind_file")
+    case "$kind" in
+      symlink) ln -s "$(cat "$previous")" "$stable" ;;
+      directory) mv "$previous" "$stable" ;;
+      absent) ;;
+    esac
+  done
+}
+
+restore_enabled_state() {
+  state_dir=$1
+  while read -r unit state; do
+    if [ "$state" = "enabled" ]; then
+      sudo systemctl enable "$unit" || true
+    else
+      sudo systemctl disable "$unit" || true
+    fi
+  done < "$state_dir/enabled"
+}
+
+remove_active_state() {
+  unit=$1
+  state_file=$2
+  grep -Fvx "$unit" "$state_file" > "$state_file.tmp" || true
+  mv "$state_file.tmp" "$state_file"
+}
+
+wait_for_one_shot() {
+  unit=$1
+  attempts=30
+  while [ "$attempts" -gt 0 ]; do
+    if ! systemctl is-active --quiet "$unit"; then
+      return 0
+    fi
+    sleep 1
+    attempts=$((attempts - 1))
+  done
+  return 1
+}
+
+restore_active_state() {
+  state_dir=$1
+  for unit in $STOP_UNITS; do
+    if grep -Fxq "$unit" "$state_dir/active"; then
+      sudo systemctl start "$unit" || true
+    else
+      sudo systemctl stop "$unit" || true
+    fi
+  done
+}
+
+rollback() {
+  status=$?
+  if [ "$deployment_succeeded" -eq 1 ] || [ "$maintenance_started" -eq 0 ]; then
+    return
+  fi
+  trap - EXIT
+  set +e
+  echo "Deployment failed; restoring the previous service environments and systemd state." >&2
+  for unit in $STOP_UNITS; do
+    sudo systemctl stop "$unit" >/dev/null 2>&1
+  done
+  if [ "$database_existed" -eq 1 ] && [ -f "$database_backup" ]; then
+    restore_database
+  fi
+  if [ "$environment_switch_started" -eq 1 ]; then
+    restore_environment_links "$rollback_dir"
+  fi
+  if [ "$unit_install_started" -eq 1 ]; then
+    restore_unit_files "$rollback_dir"
+    sudo systemctl daemon-reload
+  fi
+  restore_enabled_state "$rollback_dir"
+  restore_active_state "$rollback_dir"
+  echo "Rollback attempted; inspect systemd and the preserved failed database before retrying." >&2
+  exit "$status"
+}
+
 main() {
+  refresh_dependencies=0
+  if [ $# -gt 1 ]; then
+    usage
+  fi
+  if [ $# -eq 1 ]; then
+    [ "$1" = "--refresh-dependencies" ] || usage
+    refresh_dependencies=1
+  fi
+
   cd "$(dirname "$0")"
   python_dir=$(pwd)
   service_user=$(id -un)
+  repo_root=$(git rev-parse --show-toplevel)
 
   if [ "$(id -u)" -eq 0 ]; then
     echo "Run as the service user, not root." >&2
@@ -25,31 +233,76 @@ main() {
     echo "systemctl not found. deploy.sh runs on the Pi only." >&2
     exit 1
   fi
-
-  git pull --ff-only
-
-  # A first install turns each timer and boot unit on. Later deploys keep whatever state it was left in.
-  enabled_units=""
-  for unit in $TIMERS $BOOT_UNITS; do
-    if [ ! -f "/etc/systemd/system/$unit" ] || systemctl is-enabled --quiet "$unit"; then
-      enabled_units="$enabled_units $unit"
-    fi
+  if [ -n "$(git -C "$repo_root" status --porcelain)" ]; then
+    echo "The repository has local changes. Commit or stash them before deploying." >&2
+    exit 1
+  fi
+  for unit in $UNITS $LEGACY_ACQUISITION_UNIT; do
+    state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    case "$state" in
+      masked|masked-runtime)
+        echo "$unit is masked; unmask it before deploying." >&2
+        exit 1
+        ;;
+    esac
   done
 
+  sudo -v
+  git pull --ff-only
+
+  commit=$(git rev-parse --short HEAD)
+  release_id="$(date -u +%Y%m%dT%H%M%SZ)-$commit-$$"
+  release_root="$python_dir/.deploy/releases/$release_id"
+  rollback_dir="$release_root/rollback"
+  mkdir -p "$release_root"
+  if [ "$refresh_dependencies" -eq 0 ]; then
+    mkdir -p "$release_root/constraints"
+    for service in acquisition web notifications; do
+      if [ -x ".venv-$service/bin/python" ]; then
+        freeze_environment ".venv-$service" > "$release_root/constraints/.environment-$service.txt"
+      fi
+    done
+  fi
+
+  if [ "$refresh_dependencies" -eq 1 ]; then
+    ./init.sh services --venv-root "$release_root"
+  else
+    ./init.sh services --venv-root "$release_root" --constraints-dir "$release_root/constraints"
+  fi
+  for service in acquisition web notifications; do
+    freeze_environment "$release_root/.venv-$service" > "$release_root/.environment-$service.txt"
+  done
+
+  database_path=$("$release_root/.venv-acquisition/bin/python" -c \
+    'from pathlib import Path; from weather_station.shared.settings import database_path; print(database_path().resolve())')
+  mkdir -p "$rollback_dir"
+  capture_unit_state "$rollback_dir"
+
+  maintenance_started=1
   for unit in $STOP_UNITS; do
     load_state=$(systemctl show --property=LoadState --value "$unit")
     if [ "$load_state" = "loaded" ]; then
+      case "$unit" in
+        weather-digest.service|weather-alarm.service)
+          if systemctl is-active --quiet "$unit"; then
+            if ! wait_for_one_shot "$unit"; then
+              echo "$unit did not finish within 30 seconds; stopping it for deployment." >&2
+            fi
+            remove_active_state "$unit" "$rollback_dir/active"
+          fi
+          ;;
+      esac
       sudo systemctl stop "$unit"
     fi
   done
-  legacy_load_state=$(systemctl show --property=LoadState --value "$LEGACY_ACQUISITION_UNIT")
-  if [ "$legacy_load_state" = "loaded" ]; then
-    sudo systemctl disable "$LEGACY_ACQUISITION_UNIT"
+
+  if [ -f "$database_path" ]; then
+    database_backup="$rollback_dir/database-before.sqlite3"
+    copy_database "$database_path" "$database_backup"
+    database_existed=1
   fi
-  sudo rm -f "/etc/systemd/system/$LEGACY_ACQUISITION_UNIT"
 
-  ./init.sh services
-
+  unit_install_started=1
   for unit in $UNITS; do
     sed -e "s|^User=pi\$|User=$service_user|" \
         -e "s|$UNIT_TEMPLATE_DIR|$python_dir|g" \
@@ -57,11 +310,53 @@ main() {
   done
   sudo mkdir -p "$TIME_WAIT_DROPIN_DIR"
   sudo cp ../deploy/systemd-time-wait-sync.service.d/timeout.conf "$TIME_WAIT_DROPIN_DIR/timeout.conf"
+
+  environment_switch_started=1
+  for service in acquisition web notifications; do
+    stable=".venv-$service"
+    previous="$rollback_dir/previous-$service"
+    if [ -L "$stable" ]; then
+      printf 'symlink\n' > "$rollback_dir/environment-$service"
+      readlink "$stable" > "$previous"
+      rm -f "$stable"
+    elif [ -d "$stable" ]; then
+      printf 'directory\n' > "$rollback_dir/environment-$service"
+      mv "$stable" "$previous"
+    else
+      printf 'absent\n' > "$rollback_dir/environment-$service"
+    fi
+    ln -s "$release_root/.venv-$service" "$stable"
+  done
+
+  legacy_load_state=$(systemctl show --property=LoadState --value "$LEGACY_ACQUISITION_UNIT")
+  if [ "$legacy_load_state" = "loaded" ]; then
+    sudo systemctl disable "$LEGACY_ACQUISITION_UNIT"
+  fi
   sudo systemctl daemon-reload
   sudo systemctl enable "$TIME_WAIT_UNIT"
-
   sudo systemctl enable --now weather-acquisition.service
   sudo systemctl enable --now weather-web.service
+  systemctl is-active --quiet weather-acquisition.service
+  systemctl is-active --quiet weather-web.service
+  "$release_root/.venv-web/bin/python" - <<'PY'
+import sys
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+
+last_error = None
+for _ in range(10):
+    try:
+        with urlopen("http://127.0.0.1:5000/health", timeout=2) as response:
+            response.read()
+        break
+    except (URLError, TimeoutError) as error:
+        last_error = error
+        time.sleep(1)
+else:
+    print(f"Web health check failed: {last_error}", file=sys.stderr)
+    sys.exit(1)
+PY
   for timer in $TIMERS; do
     case " $enabled_units " in
       *" $timer "*) sudo systemctl enable --now "$timer" ;;
@@ -74,8 +369,20 @@ main() {
       *) echo "Left $unit disabled" ;;
     esac
   done
-  systemctl --no-pager status weather-acquisition.service weather-web.service $TIMERS
+
+  if [ "$legacy_load_state" = "loaded" ]; then
+    sudo rm -f "/etc/systemd/system/$LEGACY_ACQUISITION_UNIT"
+    sudo systemctl daemon-reload
+  fi
+  if [ -n "$database_backup" ]; then
+    rm -f "$database_backup"
+  fi
+  deployment_succeeded=1
+  echo "Deployed release $release_id"
+  echo "Service environments and resolved dependency snapshots are retained in $release_root"
+  systemctl --no-pager status weather-acquisition.service weather-web.service $TIMERS || true
 }
 
-# git pull can rewrite this file mid-run. sh parses main whole and reads this line before it runs.
-main "$@"; exit
+trap 'exit 1' HUP INT TERM
+trap rollback EXIT
+main "$@"

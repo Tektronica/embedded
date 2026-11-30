@@ -8,7 +8,8 @@ ALL_SERVICES="acquisition web notifications"
 
 usage() {
   echo "Usage: ./init.sh dev" >&2
-  echo "       ./init.sh services [acquisition] [web] [notifications]" >&2
+  echo "       ./init.sh services [--venv-root <directory>] [--constraints-dir <directory>]" >&2
+  echo "                       [acquisition] [web] [notifications]" >&2
   exit 1
 }
 
@@ -39,7 +40,11 @@ prepare_egg_info_dirs() {
 
 install_into() {
   venv=$1
-  shift
+  constraint_file=$2
+  shift 2
+  if [ -n "$constraint_file" ]; then
+    set -- -c "$constraint_file" "$@"
+  fi
   if [ "$USE_UV" = 1 ]; then
     uv pip install -q --python "$venv/bin/python" "$@"
   else
@@ -50,23 +55,64 @@ install_into() {
 init_dev() {
   create_venv .venv
   prepare_egg_info_dirs shared acquisition web notifications
-  install_into .venv -r requirements-dev.txt
+  install_into .venv "" -r requirements-dev.txt
   echo "Built .venv ($(.venv/bin/python --version))"
 }
 
 init_services() {
-  [ $# -eq 0 ] && set -- $ALL_SERVICES
-  for service in "$@"; do
+  install_root=.
+  constraints_dir=""
+  services=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --venv-root)
+        [ $# -ge 2 ] || usage
+        install_root=$2
+        shift 2
+        ;;
+      --constraints-dir)
+        [ $# -ge 2 ] || usage
+        constraints_dir=$2
+        shift 2
+        ;;
+      acquisition|web|notifications)
+        services="$services $1"
+        shift
+        ;;
+      *)
+        echo "Unknown service or option: $1" >&2
+        usage
+        ;;
+    esac
+  done
+  [ -n "$services" ] || services=" $ALL_SERVICES"
+  case "$install_root" in
+    /*) ;;
+    *) install_root="$(pwd)/$install_root" ;;
+  esac
+  if [ -n "$constraints_dir" ]; then
+    case "$constraints_dir" in
+      /*) ;;
+      *) constraints_dir="$(pwd)/$constraints_dir" ;;
+    esac
+  fi
+  mkdir -p "$install_root"
+  for service in $services; do
     case " $ALL_SERVICES " in
       *" $service "*) ;;
       *) echo "Unknown service: $service" >&2; usage ;;
     esac
   done
-  for service in "$@"; do
-    create_venv ".venv-$service"
+  for service in $services; do
+    venv="$install_root/.venv-$service"
+    constraint_file=""
+    if [ -n "$constraints_dir" ] && [ -f "$constraints_dir/.environment-$service.txt" ]; then
+      constraint_file="$constraints_dir/.environment-$service.txt"
+    fi
+    create_venv "$venv"
     prepare_egg_info_dirs shared "$service"
-    install_into ".venv-$service" ./shared "./$service"
-    echo "Built .venv-$service ($(".venv-$service/bin/python" --version))"
+    install_into "$venv" "$constraint_file" ./shared "./$service"
+    echo "Built $venv ($("$venv/bin/python" --version))"
   done
 }
 
