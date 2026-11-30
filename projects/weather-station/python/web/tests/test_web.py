@@ -177,6 +177,9 @@ class WebApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Read-only system health", response.data)
+        self.assertIn(b'aria-label="Sensor health"', response.data)
+        self.assertIn(b"space-y-3 md:hidden", response.data)
+        self.assertIn(b"hidden overflow-x-auto md:block", response.data)
         self.assertIn(b"greenhouse", response.data)
         self.assertIn(b"node-01", response.data)
         self.assertIn(b"sensor-local-no-data", response.data)
