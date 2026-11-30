@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from weather_station.shared.db.sqlite_writer import SQLiteMeasurementWriter
 from weather_station.shared.db import SCHEMA_VERSION
-from weather_station.shared.errors import MeasurementIdentityConflict
+from weather_station.shared.errors import MeasurementIdentityConflict, SensorRegistrationConflict
 from weather_station.shared.measurements import Measurement
 from weather_station.shared.registry import TEMPERATURE
 
@@ -89,26 +89,70 @@ class DeleteObservedBeforeTests(unittest.TestCase):
             count = connection.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
         self.assertEqual(count, 1)
 
-    def test_remote_credentials_can_be_listed_revoked_and_replaced(self) -> None:
-        self.writer.enroll_remote_sensor("sensor-esp32", "temperature_humidity", "a" * 64)
-
-        self.assertTrue(self.writer.has_remote_sensors())
-        self.assertEqual(
-            self.writer.authenticate_remote_sensor("a" * 64),
-            "sensor-esp32",
+    def test_remote_device_owns_multiple_server_assigned_sensor_ids(self) -> None:
+        registered = self.writer.enroll_remote_device(
+            "esp32-buoy",
+            [
+                ("temperature-humidity", "temperature_humidity"),
+                ("wind", "wind"),
+            ],
+            "a" * 64,
         )
-        sensor_id, sensor_type, enabled, last_seen = self.writer.list_remote_sensors()[0]
-        self.assertEqual((sensor_id, sensor_type, enabled), ("sensor-esp32", "temperature_humidity", True))
-        self.assertIsNotNone(last_seen)
 
-        self.assertTrue(self.writer.revoke_remote_sensor("sensor-esp32"))
-        self.assertFalse(self.writer.has_remote_sensors())
-        self.assertIsNone(self.writer.authenticate_remote_sensor("a" * 64))
-        self.assertFalse(self.writer.revoke_remote_sensor("sensor-esp32"))
+        self.assertEqual([key for key, _ in registered], ["temperature-humidity", "wind"])
+        self.assertEqual(len({sensor_id for _, sensor_id in registered}), 2)
+        self.assertTrue(self.writer.has_remote_devices())
+        self.assertEqual(self.writer.authenticate_remote_device("a" * 64), "esp32-buoy")
+        sensors = {
+            sensor_id: device_id
+            for sensor_id, _, device_id, _, _ in self.writer.list_sensors()
+            if device_id == "esp32-buoy"
+        }
+        self.assertEqual(set(sensors), {sensor_id for _, sensor_id in registered})
+        self.assertEqual(set(sensors.values()), {"esp32-buoy"})
 
-        self.writer.enroll_remote_sensor("sensor-esp32", "temperature_humidity", "b" * 64)
-        self.assertEqual(self.writer.authenticate_remote_sensor("b" * 64), "sensor-esp32")
-        self.assertIsNone(self.writer.authenticate_remote_sensor("a" * 64))
+        repaired = self.writer.enroll_remote_device(
+            "esp32-buoy",
+            [
+                ("temperature-humidity", "temperature_humidity"),
+                ("wind", "wind"),
+            ],
+            "b" * 64,
+        )
+        self.assertEqual(repaired, registered)
+        self.assertEqual(self.writer.authenticate_remote_device("b" * 64), "esp32-buoy")
+        self.assertIsNone(self.writer.authenticate_remote_device("a" * 64))
+
+        self.assertTrue(self.writer.revoke_remote_device("esp32-buoy"))
+        self.assertFalse(self.writer.has_remote_devices())
+        self.assertIsNone(self.writer.authenticate_remote_device("b" * 64))
+        self.assertFalse(self.writer.revoke_remote_device("esp32-buoy"))
+
+    def test_rejects_sensor_key_reuse_with_a_different_type_atomically(self) -> None:
+        self.writer.enroll_remote_device(
+            "esp32-buoy", [("probe", "probe_temperature")], "a" * 64
+        )
+
+        with self.assertRaises(SensorRegistrationConflict):
+            self.writer.enroll_remote_device(
+                "esp32-buoy",
+                [("probe", "wind"), ("new-sensor", "wind")],
+                "b" * 64,
+            )
+
+        self.assertEqual(
+            self.writer.authenticate_remote_device("a" * 64),
+            "esp32-buoy",
+        )
+        self.assertIsNone(self.writer.authenticate_remote_device("b" * 64))
+
+    def test_sensor_location_is_managed_in_the_registry(self) -> None:
+        self.assertTrue(self.writer.set_sensor_location("sensor-am2302", "indoor"))
+        self.assertFalse(self.writer.set_sensor_location("missing", "indoor"))
+        sensor = self.writer.list_sensors()[0]
+        self.assertEqual(sensor[0], "sensor-am2302")
+        self.assertEqual(sensor[2], "local:rpi-station")
+        self.assertEqual(sensor[4], "indoor")
 
     def test_existing_version_one_database_is_migrated_without_losing_data(self) -> None:
         legacy_path = Path(self.directory.name) / "legacy.sqlite3"
@@ -154,14 +198,90 @@ class DeleteObservedBeforeTests(unittest.TestCase):
             source = connection.execute(
                 "SELECT source FROM sensors WHERE sensor_id = 'sensor-am2302'"
             ).fetchone()[0]
+            device_id = connection.execute(
+                "SELECT device_id FROM sensors WHERE sensor_id = 'sensor-am2302'"
+            ).fetchone()[0]
             count = connection.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
-            connection.execute(
-                "SELECT credential_hash FROM remote_sensor_credentials"
-            ).fetchall()
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertEqual(source, "local")
+        self.assertEqual(device_id, "local:rpi-station")
         self.assertEqual(count, 1)
-        self.assertFalse(migrated.has_remote_sensors())
+        self.assertFalse(migrated.has_remote_devices())
+
+    def test_existing_version_two_database_moves_remote_credentials_to_devices(self) -> None:
+        legacy_path = Path(self.directory.name) / "legacy-v2.sqlite3"
+        with sqlite3.connect(legacy_path) as connection:
+            connection.executescript(
+                """
+                CREATE TABLE schema_version (version INTEGER NOT NULL);
+                INSERT INTO schema_version VALUES (2);
+                CREATE TABLE sensors (
+                    sensor_id TEXT PRIMARY KEY, sensor_type TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'local'
+                );
+                CREATE TABLE remote_sensor_credentials (
+                    sensor_id TEXT PRIMARY KEY REFERENCES sensors(sensor_id),
+                    credential_hash TEXT NOT NULL UNIQUE,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_seen_at TEXT
+                );
+                CREATE TABLE measurements (
+                    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, observed_at TEXT NOT NULL,
+                    sensor_id TEXT NOT NULL REFERENCES sensors(sensor_id), property_id TEXT NOT NULL,
+                    value REAL NOT NULL, unit TEXT NOT NULL, quality TEXT NOT NULL, uncertainty REAL
+                );
+                CREATE INDEX measurements_sensor_property_time
+                    ON measurements (sensor_id, property_id, observed_at DESC);
+                INSERT INTO sensors VALUES ('sensor-am2302', 'temperature_humidity', 'local');
+                INSERT INTO sensors VALUES ('legacy-remote-sensor', 'temperature_humidity', 'remote');
+                INSERT INTO remote_sensor_credentials
+                    VALUES ('legacy-remote-sensor', 'cafe-hash', 1, '2026-11-30T12:00:00+00:00');
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO measurements
+                    (id, created_at, observed_at, sensor_id, property_id, value, unit, quality, uncertainty)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
+                    "2026-01-10T12:00:00+00:00",
+                    "2026-01-10T12:00:00+00:00",
+                    "legacy-remote-sensor",
+                    TEMPERATURE.property_id,
+                    294.65,
+                    TEMPERATURE.si_unit,
+                    "valid",
+                    None,
+                ),
+            )
+
+        migrated = SQLiteMeasurementWriter(legacy_path)
+
+        with sqlite3.connect(legacy_path) as connection:
+            version = connection.execute("SELECT version FROM schema_version").fetchone()[0]
+            device = connection.execute(
+                "SELECT device_id, credential_hash, enabled FROM devices WHERE source = 'remote'"
+            ).fetchone()
+            sensor = connection.execute(
+                "SELECT device_id, device_sensor_key FROM sensors WHERE source = 'remote'"
+            ).fetchone()
+            measurement_count = connection.execute(
+                "SELECT COUNT(*) FROM measurements"
+            ).fetchone()[0]
+            old_table = connection.execute(
+                "SELECT name FROM sqlite_master WHERE name = 'remote_sensor_credentials'"
+            ).fetchone()
+        self.assertEqual(version, SCHEMA_VERSION)
+        self.assertEqual(device, ("legacy-remote-sensor", "cafe-hash", 1))
+        self.assertEqual(sensor, ("legacy-remote-sensor", "legacy-remote-sensor"))
+        self.assertEqual(measurement_count, 1)
+        self.assertIsNone(old_table)
+        self.assertEqual(
+            migrated.authenticate_remote_device("cafe-hash"),
+            "legacy-remote-sensor",
+        )
 
 
 if __name__ == "__main__":

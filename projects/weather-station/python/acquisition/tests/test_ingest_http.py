@@ -1,13 +1,15 @@
-import json
 import hashlib
+import json
 import sqlite3
 import threading
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from weather_station.acquisition.errors import InvalidSensorConfiguration
 from weather_station.acquisition.ingest.http import (
     MAX_BODY_BYTES,
     PAIRING_TOKEN_ENV,
@@ -17,11 +19,10 @@ from weather_station.acquisition.ingest.http import (
 from weather_station.acquisition.recording import RecordingService
 from weather_station.shared.db.sqlite_reader import SQLiteMeasurementReader
 from weather_station.shared.db.sqlite_writer import SQLiteMeasurementWriter
-from weather_station.shared.registry import TEMPERATURE
-from weather_station.acquisition.errors import InvalidSensorConfiguration
-
+from weather_station.shared.registry import RELATIVE_HUMIDITY, TEMPERATURE, WIND_SPEED
 
 PAIRING_TOKEN = "pairing-secret-" + "p" * 40
+OBSERVATION_TIME = "2026-11-30T12:00:00Z"
 
 
 class RemotePushHTTPServerTests(unittest.TestCase):
@@ -32,9 +33,8 @@ class RemotePushHTTPServerTests(unittest.TestCase):
         self.database_path = path
         recorder = RecordingService(SQLiteMeasurementWriter(path))
         self.reader = SQLiteMeasurementReader(path)
-        self.server = RemotePushHTTPServer(
-            ("127.0.0.1", 0), recorder, PAIRING_TOKEN
-        )
+        self.writer = SQLiteMeasurementWriter(path)
+        self.server = RemotePushHTTPServer(("127.0.0.1", 0), recorder, PAIRING_TOKEN)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self._stop_server)
@@ -68,135 +68,315 @@ class RemotePushHTTPServerTests(unittest.TestCase):
             return response.status, json.loads(response.read())
 
     def _pair(
-        self, sensor_id: str = "sensor-esp32", sensor_type: str = "temperature_humidity"
-    ) -> str:
+        self,
+        device_id: str = "esp32-node-01",
+        sensors: list[dict[str, str]] | None = None,
+    ) -> tuple[str, dict[str, str]]:
+        manifest = sensors or [
+            {"sensor_key": "temp-humidity", "sensor_type": "temperature_humidity"}
+        ]
         status, response = self._post(
             "/v1/enroll",
-            {"sensor_id": sensor_id, "sensor_type": sensor_type},
+            {"device_id": device_id, "sensors": manifest},
             PAIRING_TOKEN,
         )
         self.assertEqual(status, 201)
-        self.assertEqual(response["sensor_id"], sensor_id)
-        return str(response["credential"])
+        self.assertEqual(response["device_id"], device_id)
+        registered = {
+            entry["sensor_key"]: entry["sensor_id"] for entry in response["sensors"]
+        }
+        return str(response["credential"]), registered
 
-    def _payload(self, *, unit: str = TEMPERATURE.si_unit, value: float = 294.65) -> dict[str, object]:
+    @staticmethod
+    def _record(
+        measurement_id: str,
+        name: str,
+        unit: str,
+        value: float,
+        observed_at: str = OBSERVATION_TIME,
+    ) -> dict[str, object]:
         return {
-            "measurements": [
-                {
-                    "id": "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
-                    "observed_at": "2026-11-30T12:00:00Z",
-                    "property_id": TEMPERATURE.property_id,
-                    "value": value,
-                    "unit": unit,
-                }
-            ]
+            "id": measurement_id,
+            "observed_at": observed_at,
+            "n": name,
+            "u": unit,
+            "v": value,
         }
 
-    def test_pairing_registers_a_sensor_and_issues_a_device_credential(self) -> None:
-        credential = self._pair()
+    @staticmethod
+    def _payload(sensor_id: str, measurements: list[dict[str, object]]) -> dict[str, object]:
+        return {"sensors": [{"sensor_id": sensor_id, "measurements": measurements}]}
 
-        self.assertEqual(
-            self.reader.registered_sensors(),
-            [("sensor-esp32", "temperature_humidity")],
+    def test_pairing_assigns_sensor_ids_and_accepts_multiple_sensor_types(self) -> None:
+        credential, sensor_ids = self._pair(
+            sensors=[
+                {"sensor_key": "temp-humidity", "sensor_type": "temperature_humidity"},
+                {"sensor_key": "second-temp-humidity", "sensor_type": "temperature_humidity"},
+                {"sensor_key": "wind", "sensor_type": "wind"},
+            ]
         )
-        with sqlite3.connect(self.database_path) as connection:
-            stored_hash = connection.execute(
-                "SELECT credential_hash FROM remote_sensor_credentials WHERE sensor_id = ?",
-                ("sensor-esp32",),
-            ).fetchone()[0]
-        self.assertEqual(stored_hash, hashlib.sha256(credential.encode("utf-8")).hexdigest())
-        self.assertNotEqual(stored_hash, credential)
+        self.assertEqual(
+            set(sensor_ids),
+            {"temp-humidity", "second-temp-humidity", "wind"},
+        )
+        self.assertEqual(len(set(sensor_ids.values())), 3)
+        with closing(sqlite3.connect(self.database_path)) as connection:
+            device = connection.execute(
+                "SELECT credential_hash FROM devices WHERE device_id = ?",
+                ("esp32-node-01",),
+            ).fetchone()
+        self.assertEqual(device[0], hashlib.sha256(credential.encode("utf-8")).hexdigest())
+        self.assertNotEqual(device[0], credential)
 
-        status, response = self._post("/v1/readings", self._payload(), credential)
+        payload = {
+            "sensors": [
+                {
+                    "sensor_id": sensor_ids["temp-humidity"],
+                    "measurements": [
+                        self._record(
+                            "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
+                            "air-temperature",
+                            "Cel",
+                            21.5,
+                        ),
+                        self._record(
+                            "064c253e-fca2-4c5c-90d8-6f7a43d451b2",
+                            "relative-humidity",
+                            "%RH",
+                            48.2,
+                        ),
+                    ],
+                },
+                {
+                    "sensor_id": sensor_ids["wind"],
+                    "measurements": [
+                        self._record(
+                            "064c253e-fca2-4c5c-90d8-6f7a43d451b3",
+                            "wind-speed",
+                            "m/s",
+                            12.4,
+                        )
+                    ],
+                },
+                {
+                    "sensor_id": sensor_ids["second-temp-humidity"],
+                    "measurements": [
+                        self._record(
+                            "064c253e-fca2-4c5c-90d8-6f7a43d451b4",
+                            "air-temperature",
+                            "Cel",
+                            18.3,
+                        )
+                    ],
+                },
+            ]
+        }
+        status, response = self._post("/v1/readings", payload, credential)
 
-        self.assertEqual(status, 202)
-        self.assertEqual(response, {"stored": 1})
-        stored = self.reader.latest()
-        self.assertEqual(stored[0].measurement.sensor_id, "sensor-esp32")
-        self.assertEqual(stored[0].measurement.value, 294.65)
+        self.assertEqual((status, response), (202, {"stored": 4}))
+        stored = {
+            (item.measurement.sensor_id, item.measurement.property_id): item.measurement
+            for item in self.reader.latest()
+        }
+        self.assertAlmostEqual(
+            stored[(sensor_ids["temp-humidity"], TEMPERATURE.property_id)].value,
+            294.65,
+        )
+        self.assertAlmostEqual(
+            stored[(sensor_ids["temp-humidity"], RELATIVE_HUMIDITY.property_id)].value,
+            0.482,
+        )
+        self.assertEqual(
+            stored[(sensor_ids["wind"], WIND_SPEED.property_id)].sensor_id,
+            sensor_ids["wind"],
+        )
+        self.assertAlmostEqual(
+            stored[(sensor_ids["second-temp-humidity"], TEMPERATURE.property_id)].value,
+            291.45,
+        )
 
-    def test_pairing_rejects_an_invalid_secret_without_registering_the_sensor(self) -> None:
+    def test_pairing_rejects_an_invalid_secret_without_registering_the_device(self) -> None:
         status, _ = self._post(
             "/v1/enroll",
-            {"sensor_id": "sensor-foreign", "sensor_type": "temperature_humidity"},
+            {
+                "device_id": "foreign-device",
+                "sensors": [{"sensor_key": "th", "sensor_type": "temperature_humidity"}],
+            },
             "wrong-pairing-secret",
         )
 
         self.assertEqual(status, 401)
-        self.assertEqual(self.reader.registered_sensors(), [])
+        self.assertEqual(self.writer.list_remote_devices(), [])
 
     def test_pairing_rejects_unknown_sensor_types(self) -> None:
         status, _ = self._post(
             "/v1/enroll",
-            {"sensor_id": "sensor-esp32", "sensor_type": "unknown"},
+            {
+                "device_id": "esp32-node-01",
+                "sensors": [{"sensor_key": "th", "sensor_type": "unknown"}],
+            },
             PAIRING_TOKEN,
         )
 
         self.assertEqual(status, 422)
-        self.assertEqual(self.reader.registered_sensors(), [])
+        self.assertEqual(self.writer.list_remote_devices(), [])
 
-    def test_pairing_cannot_claim_a_locally_registered_sensor(self) -> None:
-        self.server.recorder.register_sensor("sensor-am2302", "temperature_humidity")
-
+    def test_pairing_rejects_duplicate_sensor_keys(self) -> None:
         status, _ = self._post(
             "/v1/enroll",
-            {"sensor_id": "sensor-am2302", "sensor_type": "temperature_humidity"},
+            {
+                "device_id": "esp32-node-01",
+                "sensors": [
+                    {"sensor_key": "same", "sensor_type": "wind"},
+                    {"sensor_key": "same", "sensor_type": "wind"},
+                ],
+            },
             PAIRING_TOKEN,
         )
 
-        self.assertEqual(status, 409)
+        self.assertEqual(status, 400)
+        self.assertEqual(self.writer.list_remote_devices(), [])
 
-    def test_repairing_replaces_the_device_credential(self) -> None:
-        old_credential = self._pair()
-        new_credential = self._pair()
+    def test_pairing_rejects_reserved_local_device_id(self) -> None:
+        status, _ = self._post(
+            "/v1/enroll",
+            {
+                "device_id": "local:forged",
+                "sensors": [{"sensor_key": "wind", "sensor_type": "wind"}],
+            },
+            PAIRING_TOKEN,
+        )
 
-        old_status, _ = self._post("/v1/readings", self._payload(), old_credential)
-        new_status, _ = self._post("/v1/readings", self._payload(), new_credential)
+        self.assertEqual(status, 400)
+        self.assertEqual(self.writer.list_remote_devices(), [])
+
+    def test_repairing_rotates_credentials_and_preserves_sensor_ids(self) -> None:
+        old_credential, old_sensors = self._pair()
+        new_credential, new_sensors = self._pair()
+
+        old_status, _ = self._post(
+            "/v1/readings",
+            self._payload(
+                old_sensors["temp-humidity"],
+                [
+                    self._record(
+                        "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
+                        "air-temperature",
+                        "Cel",
+                        21.5,
+                    )
+                ],
+            ),
+            old_credential,
+        )
+        new_status, _ = self._post(
+            "/v1/readings",
+            self._payload(
+                new_sensors["temp-humidity"],
+                [
+                    self._record(
+                        "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
+                        "air-temperature",
+                        "Cel",
+                        21.5,
+                    )
+                ],
+            ),
+            new_credential,
+        )
 
         self.assertNotEqual(old_credential, new_credential)
+        self.assertEqual(old_sensors, new_sensors)
         self.assertEqual(old_status, 401)
         self.assertEqual(new_status, 202)
 
     def test_unknown_credentials_cannot_submit_readings(self) -> None:
-        status, _ = self._post("/v1/readings", self._payload(), "unrecognized-device-secret")
+        _, sensor_ids = self._pair()
+        status, _ = self._post(
+            "/v1/readings",
+            self._payload(
+                sensor_ids["temp-humidity"],
+                [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 21.5)],
+            ),
+            "unrecognized-device-secret",
+        )
 
         self.assertEqual(status, 401)
         self.assertEqual(self.reader.latest(), [])
 
-    def test_retrying_the_same_measurement_is_idempotent(self) -> None:
-        credential = self._pair()
-        first_status, first_response = self._post("/v1/readings", self._payload(), credential)
-        second_status, second_response = self._post("/v1/readings", self._payload(), credential)
+    def test_device_cannot_submit_readings_for_another_devices_sensor(self) -> None:
+        credential_a, _ = self._pair("esp32-a")
+        _, sensor_ids_b = self._pair("esp32-b")
+        status, _ = self._post(
+            "/v1/readings",
+            self._payload(
+                sensor_ids_b["temp-humidity"],
+                [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 21.5)],
+            ),
+            credential_a,
+        )
 
-        self.assertEqual((first_status, first_response), (202, {"stored": 1}))
-        self.assertEqual((second_status, second_response), (202, {"stored": 0}))
+        self.assertEqual(status, 403)
+        self.assertEqual(self.reader.latest(), [])
+
+    def test_retrying_measurements_is_idempotent(self) -> None:
+        credential, sensor_ids = self._pair()
+        payload = self._payload(
+            sensor_ids["temp-humidity"],
+            [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 21.5)],
+        )
+
+        first = self._post("/v1/readings", payload, credential)
+        second = self._post("/v1/readings", payload, credential)
+
+        self.assertEqual(first, (202, {"stored": 1}))
+        self.assertEqual(second, (202, {"stored": 0}))
         self.assertEqual(len(self.reader.latest()), 1)
 
     def test_reusing_an_id_for_different_data_is_rejected(self) -> None:
-        credential = self._pair()
-        self._post("/v1/readings", self._payload(), credential)
+        credential, sensor_ids = self._pair()
+        self._post(
+            "/v1/readings",
+            self._payload(
+                sensor_ids["temp-humidity"],
+                [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 21.5)],
+            ),
+            credential,
+        )
 
         status, _ = self._post(
-            "/v1/readings", self._payload(value=300.0), credential
+            "/v1/readings",
+            self._payload(
+                sensor_ids["temp-humidity"],
+                [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 22.0)],
+            ),
+            credential,
         )
 
         self.assertEqual(status, 409)
-        self.assertEqual(self.reader.latest()[0].measurement.value, 294.65)
+        self.assertAlmostEqual(self.reader.latest()[0].measurement.value, 294.65)
 
-    def test_rejects_an_invalid_unit_without_writing(self) -> None:
-        credential = self._pair()
-
+    def test_rejects_units_that_do_not_match_the_property(self) -> None:
+        credential, sensor_ids = self._pair()
         status, _ = self._post(
-            "/v1/readings", self._payload(unit="degrees"), credential
+            "/v1/readings",
+            self._payload(
+                sensor_ids["temp-humidity"],
+                [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "%RH", 21.5)],
+            ),
+            credential,
         )
 
         self.assertEqual(status, 422)
         self.assertEqual(self.reader.latest(), [])
 
-    def test_payload_cannot_choose_another_sensor_identity(self) -> None:
-        credential = self._pair()
-        payload = self._payload()
-        payload["sensor_id"] = "sensor-am2302"
+    def test_rejects_a_client_supplied_device_id_in_telemetry(self) -> None:
+        credential, sensor_ids = self._pair()
+        payload = self._payload(
+            sensor_ids["temp-humidity"],
+            [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 21.5)],
+        )
+        payload["device_id"] = "another-device"
 
         status, _ = self._post("/v1/readings", payload, credential)
 
@@ -204,8 +384,11 @@ class RemotePushHTTPServerTests(unittest.TestCase):
         self.assertEqual(self.reader.latest(), [])
 
     def test_rejects_a_body_larger_than_the_limit(self) -> None:
-        credential = self._pair()
-        payload = self._payload()
+        credential, sensor_ids = self._pair()
+        payload = self._payload(
+            sensor_ids["temp-humidity"],
+            [self._record("064c253e-fca2-4c5c-90d8-6f7a43d451b1", "air-temperature", "Cel", 21.5)],
+        )
         payload["padding"] = "x" * MAX_BODY_BYTES
 
         status, _ = self._post("/v1/readings", payload, credential)
