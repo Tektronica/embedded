@@ -34,6 +34,10 @@ class SensorRegistrationConflict(WeatherStationError):
     code = "sensor_registration_conflict"
 
 
+class DeviceRegistrationConflict(WeatherStationError):
+    code = "device_registration_conflict"
+
+
 class ConfigFileError(WeatherStationError):
     code = "config_file_error"
 

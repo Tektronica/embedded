@@ -105,6 +105,16 @@ def get_property_definition(sensor_type: str, property_id: str) -> PropertyDefin
     raise UnknownProperty(f"Property {property_id!r} is not supported by sensor type {sensor_type!r}")
 
 
+def get_property_definition_by_key(sensor_type: str, property_key: str) -> PropertyDefinition:
+    definition = get_sensor_definition(sensor_type)
+    for item in definition.properties:
+        if item.key == property_key:
+            return item
+    raise UnknownProperty(
+        f"Property {property_key!r} is not supported by sensor type {sensor_type!r}"
+    )
+
+
 def validate_measurement(sensor_type: str, measurement: Measurement) -> Measurement:
     property_definition = get_property_definition(sensor_type, measurement.property_id)
     if measurement.unit != property_definition.si_unit:

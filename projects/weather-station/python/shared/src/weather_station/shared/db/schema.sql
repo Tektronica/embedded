@@ -3,16 +3,22 @@
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS devices (
+    device_id TEXT PRIMARY KEY,
+    source TEXT NOT NULL CHECK(source IN ('local', 'remote')),
+    credential_hash TEXT UNIQUE,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
+    last_seen_at TEXT
+);
+INSERT OR IGNORE INTO devices (device_id, source) VALUES ('local:rpi-station', 'local');
 CREATE TABLE IF NOT EXISTS sensors (
     sensor_id TEXT PRIMARY KEY,
     sensor_type TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'local' CHECK(source IN ('local', 'remote'))
-);
-CREATE TABLE IF NOT EXISTS remote_sensor_credentials (
-    sensor_id TEXT PRIMARY KEY REFERENCES sensors(sensor_id),
-    credential_hash TEXT NOT NULL UNIQUE,
-    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)),
-    last_seen_at TEXT
+    source TEXT NOT NULL DEFAULT 'local' CHECK(source IN ('local', 'remote')),
+    device_id TEXT NOT NULL DEFAULT 'local:rpi-station' REFERENCES devices(device_id),
+    device_sensor_key TEXT,
+    location_id TEXT NOT NULL DEFAULT 'unassigned',
+    UNIQUE(device_id, device_sensor_key)
 );
 CREATE TABLE IF NOT EXISTS measurements (
     id TEXT PRIMARY KEY,

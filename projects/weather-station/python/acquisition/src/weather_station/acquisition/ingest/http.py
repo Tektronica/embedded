@@ -7,9 +7,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from pydantic import ValidationError
 
-from weather_station.acquisition.errors import InvalidSensorConfiguration, InvalidSensorId
+from weather_station.acquisition.errors import (
+    InvalidDeviceId,
+    InvalidSensorConfiguration,
+    InvalidSensorId,
+    InvalidSensorKey,
+    SensorNotRegistered,
+)
+from weather_station.acquisition.ingest.senml import parse_senml_measurement
 from weather_station.acquisition.recording import RecordingService
 from weather_station.shared.errors import (
+    DeviceRegistrationConflict,
     InvalidMeasurementUnit,
     MeasurementIdentityConflict,
     SensorRegistrationConflict,
@@ -22,6 +30,7 @@ from weather_station.shared.measurements import Measurement
 PAIRING_TOKEN_ENV = "WEATHER_SENSOR_PAIRING_TOKEN"
 MAX_BODY_BYTES = 16_384
 MAX_MEASUREMENTS_PER_REQUEST = 32
+MAX_SENSORS_PER_DEVICE = 16
 
 
 def load_pairing_token(environment: Mapping[str, str]) -> str | None:
@@ -64,12 +73,12 @@ class RemotePushRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            sensor_id = self._authenticated_sensor_id()
+            device_id = self._authenticated_device_id()
         except WeatherStationError:
-            logging.exception("Failed to authenticate a remote sensor")
-            self._respond(503, {"error": "sensor authentication failed"})
+            logging.exception("Failed to authenticate a remote device")
+            self._respond(503, {"error": "device authentication failed"})
             return
-        if sensor_id is None:
+        if device_id is None:
             self._respond(401, {"error": "unauthorized"})
             return
 
@@ -77,13 +86,34 @@ class RemotePushRequestHandler(BaseHTTPRequestHandler):
         if payload is None:
             return
         try:
-            measurements = _parse_measurements(payload, sensor_id)
+            sensor_records = _parse_sensor_records(payload)
         except (KeyError, TypeError, ValueError, ValidationError):
             self._respond(400, {"error": "invalid measurement payload"})
             return
 
+        measurements: list[Measurement] = []
         try:
-            stored = self.server.recorder.record_many(measurements)
+            for sensor_id, records in sensor_records:
+                sensor_type = self.server.recorder.sensor_type_for_device(device_id, sensor_id)
+                measurements.extend(
+                    parse_senml_measurement(sensor_id, sensor_type, record)
+                    for record in records
+                )
+        except SensorNotRegistered:
+            self._respond(403, {"error": "sensor is not registered to this device"})
+            return
+        except (InvalidMeasurementUnit, UnknownProperty) as error:
+            self._respond(422, {"error": str(error)})
+            return
+        except (TypeError, ValueError, ValidationError):
+            self._respond(400, {"error": "invalid measurement payload"})
+            return
+
+        try:
+            stored = self.server.recorder.record_many_for_device(device_id, measurements)
+        except SensorNotRegistered:
+            self._respond(403, {"error": "sensor is not registered to this device"})
+            return
         except (InvalidMeasurementUnit, UnknownProperty) as error:
             self._respond(422, {"error": str(error)})
             return
@@ -91,7 +121,7 @@ class RemotePushRequestHandler(BaseHTTPRequestHandler):
             self._respond(409, {"error": str(error)})
             return
         except WeatherStationError:
-            logging.exception("Failed to store a remote sensor reading")
+            logging.exception("Failed to store remote device readings")
             self._respond(503, {"error": "measurement storage failed"})
             return
 
@@ -113,29 +143,41 @@ class RemotePushRequestHandler(BaseHTTPRequestHandler):
         if payload is None:
             return
         try:
-            sensor_id, sensor_type = _parse_enrollment(payload)
+            device_id, sensors = _parse_enrollment(payload)
         except (KeyError, TypeError, ValueError):
             self._respond(400, {"error": "invalid enrollment payload"})
             return
 
         credential = secrets.token_urlsafe(32)
         try:
-            self.server.recorder.enroll_remote_sensor(sensor_id, sensor_type, credential)
-        except InvalidSensorId as error:
+            registered_sensors = self.server.recorder.enroll_remote_device(
+                device_id, sensors, credential
+            )
+        except (InvalidDeviceId, InvalidSensorId, InvalidSensorKey) as error:
             self._respond(400, {"error": str(error)})
             return
         except UnknownSensorType as error:
             self._respond(422, {"error": str(error)})
             return
-        except SensorRegistrationConflict as error:
+        except (DeviceRegistrationConflict, SensorRegistrationConflict) as error:
             self._respond(409, {"error": str(error)})
             return
         except WeatherStationError:
-            logging.exception("Failed to register a remote sensor")
-            self._respond(503, {"error": "sensor registration failed"})
+            logging.exception("Failed to register a remote device")
+            self._respond(503, {"error": "device registration failed"})
             return
 
-        self._respond(201, {"sensor_id": sensor_id, "credential": credential})
+        self._respond(
+            201,
+            {
+                "device_id": device_id,
+                "credential": credential,
+                "sensors": [
+                    {"sensor_key": sensor_key, "sensor_id": sensor_id}
+                    for sensor_key, sensor_id in registered_sensors
+                ],
+            },
+        )
 
     def _read_json_document(self) -> dict[str, object] | None:
         if self.headers.get_content_type() != "application/json":
@@ -171,11 +213,11 @@ class RemotePushRequestHandler(BaseHTTPRequestHandler):
             return None
         return payload
 
-    def _authenticated_sensor_id(self) -> str | None:
+    def _authenticated_device_id(self) -> str | None:
         token = self._bearer_token()
         if token is None:
             return None
-        return self.server.recorder.authenticate_remote_sensor(token)
+        return self.server.recorder.authenticate_remote_device(token)
 
     def _bearer_token(self) -> str | None:
         authorization = self.headers.get("Authorization", "")
@@ -198,35 +240,75 @@ class RemotePushRequestHandler(BaseHTTPRequestHandler):
         logging.info("Remote sensor HTTP request: %s", format_string % args)
 
 
-def _parse_enrollment(payload: dict[str, object]) -> tuple[str, str]:
-    if set(payload) != {"sensor_id", "sensor_type"}:
-        raise ValueError("enrollment requires only sensor_id and sensor_type")
-    sensor_id = payload["sensor_id"]
-    sensor_type = payload["sensor_type"]
-    if not isinstance(sensor_id, str) or not 1 <= len(sensor_id) <= 128:
-        raise ValueError("sensor_id must be a non-empty string of at most 128 characters")
-    if sensor_id != sensor_id.strip():
-        raise ValueError("sensor_id must not have surrounding whitespace")
-    if not isinstance(sensor_type, str) or not 1 <= len(sensor_type) <= 64:
-        raise ValueError("sensor_type must be a non-empty string of at most 64 characters")
-    return sensor_id, sensor_type
+def _parse_enrollment(payload: dict[str, object]) -> tuple[str, list[tuple[str, str]]]:
+    if set(payload) != {"device_id", "sensors"}:
+        raise ValueError("enrollment requires only device_id and sensors")
+    device_id = payload["device_id"]
+    sensor_entries = payload["sensors"]
+    if not isinstance(device_id, str) or not 1 <= len(device_id) <= 128:
+        raise ValueError("device_id must be a non-empty string of at most 128 characters")
+    if device_id != device_id.strip():
+        raise ValueError("device_id must not have surrounding whitespace")
+    if (
+        not isinstance(sensor_entries, list)
+        or not 1 <= len(sensor_entries) <= MAX_SENSORS_PER_DEVICE
+    ):
+        raise ValueError("sensors must be a non-empty bounded array")
+
+    sensors: list[tuple[str, str]] = []
+    seen_keys: set[str] = set()
+    for entry in sensor_entries:
+        if not isinstance(entry, dict) or set(entry) != {"sensor_key", "sensor_type"}:
+            raise ValueError("each sensor requires only sensor_key and sensor_type")
+        sensor_key = entry["sensor_key"]
+        sensor_type = entry["sensor_type"]
+        if not isinstance(sensor_key, str) or not 1 <= len(sensor_key) <= 128:
+            raise ValueError("sensor_key must be a non-empty string of at most 128 characters")
+        if sensor_key != sensor_key.strip():
+            raise ValueError("sensor_key must not have surrounding whitespace")
+        if not isinstance(sensor_type, str) or not 1 <= len(sensor_type) <= 64:
+            raise ValueError("sensor_type must be a non-empty string of at most 64 characters")
+        if sensor_key in seen_keys:
+            raise ValueError("sensor_key values must be unique within a device")
+        seen_keys.add(sensor_key)
+        sensors.append((sensor_key, sensor_type))
+    return device_id, sensors
 
 
-def _parse_measurements(payload: dict[str, object], sensor_id: str) -> list[Measurement]:
-    if set(payload) != {"measurements"}:
-        raise ValueError("payload must contain only measurements")
-    readings = payload["measurements"]
-    if not isinstance(readings, list) or not 1 <= len(readings) <= MAX_MEASUREMENTS_PER_REQUEST:
-        raise ValueError("measurements must be a non-empty bounded array")
+def _parse_sensor_records(
+    payload: dict[str, object],
+) -> list[tuple[str, list[dict[str, object]]]]:
+    if set(payload) != {"sensors"}:
+        raise ValueError("payload must contain only sensors")
+    sensor_entries = payload["sensors"]
+    if (
+        not isinstance(sensor_entries, list)
+        or not 1 <= len(sensor_entries) <= MAX_SENSORS_PER_DEVICE
+    ):
+        raise ValueError("sensors must be a non-empty bounded array")
 
-    required = {"id", "observed_at", "property_id", "value", "unit"}
-    allowed = required | {"quality", "uncertainty"}
-    measurements: list[Measurement] = []
-    for reading in readings:
-        if not isinstance(reading, dict) or not required <= reading.keys() or reading.keys() - allowed:
-            raise ValueError("measurement fields are invalid")
-        value = reading["value"]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError("measurement value must be numeric")
-        measurements.append(Measurement(sensor_id=sensor_id, **reading))
-    return measurements
+    sensors: list[tuple[str, list[dict[str, object]]]] = []
+    seen_sensors: set[str] = set()
+    measurement_count = 0
+    for entry in sensor_entries:
+        if not isinstance(entry, dict) or set(entry) != {"sensor_id", "measurements"}:
+            raise ValueError("each sensor requires only sensor_id and measurements")
+        sensor_id = entry["sensor_id"]
+        readings = entry["measurements"]
+        if not isinstance(sensor_id, str) or not 1 <= len(sensor_id) <= 128:
+            raise ValueError("sensor_id must be a non-empty string of at most 128 characters")
+        if sensor_id != sensor_id.strip() or sensor_id in seen_sensors:
+            raise ValueError("sensor_id must be unique and have no surrounding whitespace")
+        if not isinstance(readings, list) or not readings:
+            raise ValueError("each sensor must contain at least one measurement")
+        seen_sensors.add(sensor_id)
+        records: list[dict[str, object]] = []
+        for reading in readings:
+            if not isinstance(reading, dict):
+                raise ValueError("measurements must be objects")
+            records.append(reading)
+            measurement_count += 1
+            if measurement_count > MAX_MEASUREMENTS_PER_REQUEST:
+                raise ValueError("too many measurements in request")
+        sensors.append((sensor_id, records))
+    return sensors
