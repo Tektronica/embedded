@@ -17,6 +17,11 @@ A Raspberry Pi weather station with a sensor acquisition service, SQLite history
 - [Configure sensors](docs/hardware-configuration/sensor-configuration/README.md)
 - [Wire the AM2302](docs/hardware-configuration/wiring/README.md)
 
+## Remote ESP32 firmware
+
+The PlatformIO client firmware and its host-side tests are in [fw/](fw/README.md). The Pi-side
+pairing and telemetry API are documented in [Remote ESP32 sensors](docs/hardware-configuration/remote-sensors/README.md).
+
 ## Operations
 
 - [Alarms](docs/operations/alarms/README.md)

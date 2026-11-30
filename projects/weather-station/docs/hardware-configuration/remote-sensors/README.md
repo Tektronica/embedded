@@ -4,6 +4,8 @@ Local Raspberry Pi sensors and remote ESP32 sensors use the same acquisition pro
 
 The HTTP body uses an application-specific envelope containing SenML-style measurement records. It is not strict `application/senml+json`: the application adds sensor IDs, measurement IDs, and timestamps, while `n`, `u`, and `v` follow SenML conventions.
 
+The PlatformIO Arduino firmware for the initial AM2302 remote node is in [fw/](../../../fw/README.md). It can be built and its portable protocol/application logic tested without the ESP32 board; physical integration checks remain pending until hardware is available.
+
 ## Pair a device
 
 Configure a station-level pairing secret in `python/.env`:
@@ -105,7 +107,7 @@ The Pi derives ingestion time when it receives the record and stores it separate
 
 ## Network and provisioning
 
-Provision Wi-Fi credentials during initial device setup and store them in NVS; keep secrets out of source control. For the first device, configure the Pi address using a stable hostname or DHCP reservation. Captive-portal provisioning and automatic discovery are deferred until setup experience justifies them.
+Provision Wi-Fi credentials during initial device setup. The current firmware reads them from the ignored local `fw/include/weather_station_secrets.h` header and embeds them in the firmware image; it does not yet provision Wi-Fi credentials into NVS. Keep that header and flashed firmware private, and use a stable Pi hostname or DHCP reservation. Device credentials and Pi-assigned sensor IDs are stored in NVS. Captive-portal provisioning and automatic discovery are deferred until setup experience justifies them.
 
 The listener defaults to `0.0.0.0:8765`; set `ingestion.host` and `ingestion.port` in `config.json` if needed. Do not forward the port from the public internet. The listener uses plain HTTP, so bearer credentials are exposed on the network; use a trusted WPA-protected LAN, or add TLS before using an untrusted network.
 
