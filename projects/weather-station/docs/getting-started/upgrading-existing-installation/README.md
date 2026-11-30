@@ -43,6 +43,24 @@ Run from `projects/weather-station/python`, as the user the services run as:
 
 The script enables `weather-boot.service` without starting it and installs the clock-sync wait. See [Install on Raspberry Pi](../installing-on-rpi/README.md#4-deploy) for the deployment details and dependency refresh option.
 
+## Verify deployment and reboot
+
+Before deploying, make sure `git status --short` is empty, note the current commit, and keep an off-Pi database backup. Use the [backup guide](../../operations/backup-and-restore/README.md) for a consistent copy; don't share `.env`, `config.json`, or the database backup.
+
+Run the normal `./deploy.sh` first, without `--refresh-dependencies`. On success, check the services and local health endpoint:
+
+```bash
+sudo systemctl --no-pager --full status weather-acquisition.service weather-web.service weather-digest.timer weather-alarm.timer
+curl -fsS -o /dev/null -w 'health HTTP %{http_code}\n' http://127.0.0.1:5000/health
+sudo journalctl -b -u weather-acquisition.service -u weather-web.service --no-pager | tail -60
+```
+
+Confirm acquisition and web are active, `/health` returns HTTP 200, sensor registrations and remote assignments remain, and local readings resume after a sampling interval. A missing or disconnected sensor can correctly show as stale; don't reset the database to clear that status. Compare timer enabled states with their pre-deploy state because deploy preserves intentionally disabled timers.
+
+Then run `sudo reboot`, reconnect, and repeat the service, health-endpoint, and sensor checks. This verifies systemd startup after an OS reboot; don't unplug a running Pi to test power recovery. The dashboard is at `http://<hostname>.local:5000`, with the read-only health view at `/health`.
+
+Do not deliberately cause an activation failure on the only live Pi just to exercise rollback. Deploy attempts rollback automatically on a real activation failure; test forced rollback separately on a spare Pi or cloned SD card.
+
 ## Database compatibility
 
 The acquisition writer migrates version 1 and version 2 databases to the current schema. Existing local sensors are associated with the Raspberry Pi device; legacy remote credentials move to device records, with each existing remote sensor preserved as a one-sensor device. Sensor IDs, measurement rows, credential hashes, enabled status, and last-seen timestamps are preserved. Keep the backup until the dashboard and digest have been checked.
