@@ -47,10 +47,14 @@ class DigestBuilder:
 
     def build(self, now: datetime) -> Notification:
         sections: list[str] = []
-        for sensor_id, sensor_type in self._reader.registered_sensors():
-            summaries = self._summaries(sensor_id, sensor_type, now)
-            label = get_sensor_definition(sensor_type).label
-            sections.append(_format_section(sensor_id, label, summaries, self._units))
+        for sensor in self._reader.registered_sensors():
+            if not sensor.device_enabled:
+                continue
+            summaries = self._summaries(sensor.sensor_id, sensor.sensor_type, now)
+            label = get_sensor_definition(sensor.sensor_type).label
+            sections.append(
+                _format_section(sensor.sensor_id, label, sensor.location_id, summaries, self._units)
+            )
         body = "\n\n".join(sections) if sections else "No sensors have reported yet."
         return Notification(
             subject=f"Weather station summary for {now:%Y-%m-%d}",
@@ -115,12 +119,13 @@ def _daily_ranges(history: list[Reading], now: datetime) -> tuple[DailyRange, ..
 def _format_section(
     sensor_id: str,
     label: str,
+    location_id: str,
     summaries: list[PropertySummary],
     units: UnitSystem,
 ) -> str:
     if not summaries:
-        return f"{label} ({sensor_id})\n  No readings yet."
-    lines = [f"{label} ({sensor_id})"]
+        return f"{label} ({sensor_id}; location: {location_id})\n  No readings yet."
+    lines = [f"{label} ({sensor_id}; location: {location_id})"]
     for item in summaries:
         lines.extend(_format_property(item, units))
     return "\n".join(lines)

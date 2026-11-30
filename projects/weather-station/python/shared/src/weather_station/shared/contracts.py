@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -5,8 +6,19 @@ from uuid import UUID
 from weather_station.shared.measurements import Measurement, StoredMeasurement
 
 
+@dataclass(frozen=True)
+class RegisteredSensor:
+    sensor_id: str
+    sensor_type: str
+    source: str
+    device_id: str
+    location_id: str
+    device_enabled: bool
+    device_last_seen_at: datetime | None
+
+
 class MeasurementReader(Protocol):
-    def registered_sensors(self) -> list[tuple[str, str]]: ...
+    def registered_sensors(self) -> list[RegisteredSensor]: ...
     def sensor_type(self, sensor_id: str) -> str | None: ...
     def latest(self) -> list[StoredMeasurement]: ...
     def latest_before(self, cutoff: datetime) -> list[StoredMeasurement]: ...

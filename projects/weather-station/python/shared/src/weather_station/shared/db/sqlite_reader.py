@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
+from weather_station.shared.contracts import RegisteredSensor
 from weather_station.shared.db import SCHEMA_VERSION
 from weather_station.shared.errors import (
     DatabaseUnavailable,
@@ -51,12 +52,33 @@ class SQLiteMeasurementReader:
                 f"Database schema version {version} does not match supported version {SCHEMA_VERSION}"
             )
 
-    def registered_sensors(self) -> list[tuple[str, str]]:
+    def registered_sensors(self) -> list[RegisteredSensor]:
         with self._connection() as connection:
             rows = connection.execute(
-                "SELECT sensor_id, sensor_type FROM sensors ORDER BY sensor_id"
+                """
+                SELECT s.sensor_id, s.sensor_type, s.source, s.device_id, s.location_id,
+                       d.enabled AS device_enabled, d.last_seen_at AS device_last_seen_at
+                FROM sensors AS s
+                JOIN devices AS d USING (device_id)
+                ORDER BY s.sensor_id
+                """
             ).fetchall()
-        return [(str(row["sensor_id"]), str(row["sensor_type"])) for row in rows]
+        return [
+            RegisteredSensor(
+                sensor_id=str(row["sensor_id"]),
+                sensor_type=str(row["sensor_type"]),
+                source=str(row["source"]),
+                device_id=str(row["device_id"]),
+                location_id=str(row["location_id"]),
+                device_enabled=bool(row["device_enabled"]),
+                device_last_seen_at=(
+                    datetime.fromisoformat(str(row["device_last_seen_at"]))
+                    if row["device_last_seen_at"] is not None
+                    else None
+                ),
+            )
+            for row in rows
+        ]
 
     def sensor_type(self, sensor_id: str) -> str | None:
         with self._connection() as connection:

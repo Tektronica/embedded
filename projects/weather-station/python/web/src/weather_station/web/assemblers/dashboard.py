@@ -2,8 +2,8 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
-from weather_station.shared.measurements import Measurement, StoredMeasurement
 from weather_station.shared.contracts import MeasurementReader
+from weather_station.shared.measurements import Measurement, StoredMeasurement
 from weather_station.shared.registry import PropertyDefinition, SensorDefinition, get_sensor_definition
 from weather_station.shared.units import UNIT_SYSTEMS, UnitSystem
 
@@ -40,6 +40,11 @@ PLOT_BOTTOM = 8.0
 class SensorSummary:
     sensor_id: str
     sensor_type: str
+    source: str
+    device_id: str
+    location_id: str
+    device_enabled: bool
+    device_last_seen_at: datetime | None
     label: str
     latest_at: datetime | None
     is_stale: bool
@@ -55,6 +60,9 @@ class StatusBadge:
 @dataclass(frozen=True)
 class SensorEntry:
     sensor_id: str
+    source: str
+    device_id: str
+    location_id: str
     label: str
     property_label: str
     value: float | None
@@ -171,28 +179,33 @@ class DashboardAssembler:
         latest = self._reader.latest()
         registered_sensors = self._reader.registered_sensors()
         latest_by_sensor = {
-            registered_id: max(
+            sensor.sensor_id: max(
                 (
                     item.measurement.observed_at
                     for item in latest
-                    if item.measurement.sensor_id == registered_id
+                    if item.measurement.sensor_id == sensor.sensor_id
                 ),
                 default=None,
             )
-            for registered_id, _ in registered_sensors
+            for sensor in registered_sensors
         }
         sensors = tuple(
             sorted(
                 (
                     SensorSummary(
-                        sensor_id=registered_id,
-                        sensor_type=sensor_type,
-                        label=get_sensor_definition(sensor_type).label,
-                        latest_at=_local(latest_by_sensor[registered_id]),
-                        is_stale=_is_stale(latest_by_sensor[registered_id], now, self._stale_after),
-                        has_recent_reading=_has_recent_reading(latest_by_sensor[registered_id], now),
+                        sensor_id=sensor.sensor_id,
+                        sensor_type=sensor.sensor_type,
+                        source=sensor.source,
+                        device_id=sensor.device_id,
+                        location_id=sensor.location_id,
+                        device_enabled=sensor.device_enabled,
+                        device_last_seen_at=_local(sensor.device_last_seen_at),
+                        label=get_sensor_definition(sensor.sensor_type).label,
+                        latest_at=_local(latest_by_sensor[sensor.sensor_id]),
+                        is_stale=_is_stale(latest_by_sensor[sensor.sensor_id], now, self._stale_after),
+                        has_recent_reading=_has_recent_reading(latest_by_sensor[sensor.sensor_id], now),
                     )
-                    for registered_id, sensor_type in registered_sensors
+                    for sensor in registered_sensors
                 ),
                 key=lambda item: (item.label, item.sensor_id),
             )
@@ -301,6 +314,9 @@ def _build_entries(
         entries.append(
             SensorEntry(
                 sensor_id=sensor.sensor_id,
+                source=sensor.source,
+                device_id=sensor.device_id,
+                location_id=sensor.location_id,
                 label=sensor.label,
                 property_label=primary.label,
                 value=units.value(primary, measurement.value) if measurement is not None else None,

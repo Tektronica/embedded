@@ -19,11 +19,10 @@ from weather_station.shared.contracts import MeasurementReader
 from weather_station.shared.db.sqlite_reader import SQLiteMeasurementReader
 from weather_station.shared.errors import WeatherStationError
 from weather_station.shared.measurements import StoredMeasurement
-from weather_station.shared.registry import get_property_definition
+from weather_station.shared.registry import get_property_definition, get_sensor_definition
 
 
-def read_snapshots(reader: MeasurementReader, rules: list[AlarmRule]) -> dict[str, SensorSnapshot]:
-    sensors = {rule.sensor for rule in rules}
+def read_snapshots(reader: MeasurementReader, sensors: set[str]) -> dict[str, SensorSnapshot]:
     stored_by_sensor: defaultdict[str, list[StoredMeasurement]] = defaultdict(list)
     for stored in reader.latest():
         if stored.measurement.sensor_id in sensors:
@@ -56,12 +55,41 @@ def run_alarms(
 ) -> bool:
     """Returns False when the alarm email could not be sent. The state is then left as it was."""
     previous = store.load()
-    snapshots = read_snapshots(reader, settings.rules) if settings.rules else {}
-    state, events = evaluate_alarms(settings.rules, snapshots, previous, now, settings.stale_after)
-    logging.info("Checked %d rules, %d events", len(settings.rules), len(events))
+    registered_sensors = reader.registered_sensors()
+    registered_ids = {sensor.sensor_id for sensor in registered_sensors}
+    monitored_sensors = {
+        sensor.sensor_id for sensor in registered_sensors if sensor.device_enabled
+    }
+    monitored_sensors.update(
+        rule.sensor for rule in settings.rules if rule.sensor not in registered_ids
+    )
+    snapshots = read_snapshots(reader, monitored_sensors) if monitored_sensors else {}
+    state, events = evaluate_alarms(
+        settings.rules,
+        snapshots,
+        previous,
+        now,
+        settings.stale_after,
+        monitored_sensors=tuple(monitored_sensors),
+    )
+    sensor_labels = {
+        sensor.sensor_id: (
+            f"{get_sensor_definition(sensor.sensor_type).label} at {sensor.location_id} "
+            f"[{sensor.sensor_id}]"
+        )
+        for sensor in registered_sensors
+    }
+    logging.info(
+        "Checked %d sensors and %d rules, %d events",
+        len(monitored_sensors),
+        len(settings.rules),
+        len(events),
+    )
     if events:
         try:
-            notifier_factory().send(format_notification(events, now, settings.unit_system))
+            notifier_factory().send(
+                format_notification(events, now, settings.unit_system, sensor_labels)
+            )
         except (WeatherStationError, OSError):
             logging.exception("Could not send the alarm email for %d events", len(events))
             return False

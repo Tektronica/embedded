@@ -65,10 +65,12 @@ def evaluate_alarms(
     previous: AlarmState,
     now: datetime,
     stale_after: timedelta,
+    monitored_sensors: Sequence[str] | None = None,
 ) -> tuple[AlarmState, list[AlarmEvent]]:
     events: list[AlarmEvent] = []
     stale_sensors: set[str] = set()
-    for sensor in sorted({rule.sensor for rule in rules}):
+    sensors = monitored_sensors if monitored_sensors is not None else {rule.sensor for rule in rules}
+    for sensor in sorted(sensors):
         snapshot = snapshots.get(sensor)
         is_stale = snapshot is None or now - snapshot.last_observed_at > stale_after
         was_stale = sensor in previous.stale
@@ -92,11 +94,20 @@ def evaluate_alarms(
     return AlarmState(thresholds, frozenset(stale_sensors)), events
 
 
-def format_notification(events: Sequence[AlarmEvent], now: datetime, units: UnitSystem) -> Notification:
+def format_notification(
+    events: Sequence[AlarmEvent],
+    now: datetime,
+    units: UnitSystem,
+    sensor_labels: Mapping[str, str] | None = None,
+) -> Notification:
     subject = "Weather station alarm"
     if len(events) > 1:
         subject = f"{subject}: {len(events)} events"
-    body = "\n".join(_format_event(event, now, units) for event in events)
+    labels = sensor_labels or {}
+    body = "\n".join(
+        _format_event(event, now, units, labels.get(event.sensor, event.sensor))
+        for event in events
+    )
     return Notification(subject=subject, body=f"{body}\n")
 
 
@@ -148,7 +159,7 @@ def _threshold_events(
     return events
 
 
-def _format_event(event: AlarmEvent, now: datetime, units: UnitSystem) -> str:
+def _format_event(event: AlarmEvent, now: datetime, units: UnitSystem, sensor_label: str) -> str:
     if isinstance(event, ThresholdEvent):
         reading = event.reading
         prop = reading.property
@@ -157,16 +168,16 @@ def _format_event(event: AlarmEvent, now: datetime, units: UnitSystem) -> str:
         limit = units.value(prop, prop.si_value(event.limit))
         value = units.value(prop, reading.si_value)
         return (
-            f"{event.sensor} {prop.label.lower()} {event.kind.value} {limit:.1f}{unit}: "
+            f"{sensor_label} {prop.label.lower()} {event.kind.value} {limit:.1f}{unit}: "
             f"now {value:.1f}{unit} ({_format_time(reading.observed_at, now)})"
         )
     if event.kind is FreshnessEventKind.STALE:
         if event.last_observed_at is None:
-            return f"{event.sensor} stale: no readings yet"
-        return f"{event.sensor} stale: no reading since {_format_time(event.last_observed_at, now)}"
+            return f"{sensor_label} stale: no readings yet"
+        return f"{sensor_label} stale: no reading since {_format_time(event.last_observed_at, now)}"
     if event.last_observed_at is None:
-        return f"{event.sensor} reporting again"
-    return f"{event.sensor} reporting again: last reading {_format_time(event.last_observed_at, now)}"
+        return f"{sensor_label} reporting again"
+    return f"{sensor_label} reporting again: last reading {_format_time(event.last_observed_at, now)}"
 
 
 def _format_time(moment: datetime, now: datetime) -> str:

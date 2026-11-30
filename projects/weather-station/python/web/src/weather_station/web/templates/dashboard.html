@@ -13,6 +13,7 @@
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
         <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Weather station</a>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+          <a class="font-medium hover:text-foreground" href="{{ url_for('health') }}">System health</a>
           {% if view.last_update %}
             <span>Updated {{ view.last_update.strftime('%b %d, %H:%M %Z') }}</span>
           {% endif %}
@@ -46,7 +47,7 @@
           <select id="sensor-select" name="sensor_id" onchange="this.form.submit()"
                   class="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-2 text-sm">
             {% for entry in view.entries %}
-              <option value="{{ entry.sensor_id }}" {{ 'selected' if entry.is_selected }}>{{ entry.label }} ({{ entry.sensor_id }}){% if entry.is_stale %} - stale{% elif entry.value is none %} - no data{% endif %}</option>
+              <option value="{{ entry.sensor_id }}" {{ 'selected' if entry.is_selected }}>{{ entry.label }} ({{ entry.location_id }} · {{ entry.source }} · {{ entry.sensor_id }}){% if entry.is_stale %} - stale{% elif entry.value is none %} - no data{% endif %}</option>
             {% endfor %}
           </select>
           <button type="submit" class="rounded-md border border-border bg-background px-3 py-2 text-sm font-medium">Show</button>
@@ -61,6 +62,7 @@
                 <span class="min-w-0">
                   <span class="block font-medium break-words">{{ entry.label }}</span>
                   <span class="block text-xs text-muted-foreground break-all">{{ entry.sensor_id }}</span>
+                  <span class="block text-xs text-muted-foreground">{{ entry.location_id }} · {{ entry.source }} · {{ entry.device_id }}</span>
                 </span>
                 {% if entry.is_stale %}
                   <span class="shrink-0 text-xs font-medium text-destructive">Stale</span>
@@ -83,6 +85,7 @@
               <div class="min-w-0">
                 <h1 class="text-lg font-semibold">{{ view.definition.label }}</h1>
                 <p class="text-sm text-muted-foreground">{{ view.selected_sensor.sensor_id }}</p>
+                <p class="text-sm text-muted-foreground">{{ view.selected_sensor.location_id }} · {{ view.selected_sensor.source }} · {{ view.selected_sensor.device_id }}</p>
               </div>
               <p class="text-sm {{ 'text-destructive' if view.selected_sensor.is_stale else 'text-muted-foreground' }}">
                 {% if view.selected_sensor.latest_at %}

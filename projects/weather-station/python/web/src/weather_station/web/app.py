@@ -15,15 +15,18 @@ from weather_station.shared.settings import (
     read_unit_system,
 )
 from weather_station.web.assemblers.dashboard import DashboardAssembler
+from weather_station.web.assemblers.health import SensorHealthAssembler
 from weather_station.web.assemblers.measurement import MeasurementAssembler
 from weather_station.web.assemblers.sensor import SensorAssembler
 from weather_station.web.errors import register_error_handlers
+from weather_station.web.systemd_status import SystemdStatusProvider, SystemdStatusReader
 from weather_station.web.unit_preference import UNIT_COOKIE, UNIT_COOKIE_MAX_AGE, resolve_unit
 
 
 def create_app(
     test_config: dict[str, Any] | None = None,
     config_path: Path = DEFAULT_CONFIG_PATH,
+    systemd_status_reader: SystemdStatusProvider | None = None,
 ) -> Flask:
     app = Flask(__name__)
     document = load_config(config_path)
@@ -38,6 +41,8 @@ def create_app(
     reader = SQLiteMeasurementReader(app.config["DATABASE_PATH"])
     app.extensions["measurement_reader"] = reader
     app.extensions["dashboard_assembler"] = DashboardAssembler(reader, app.config["STALE_AFTER"])
+    app.extensions["sensor_health_assembler"] = SensorHealthAssembler(reader, app.config["STALE_AFTER"])
+    app.extensions["systemd_status_reader"] = systemd_status_reader or SystemdStatusReader()
     register_error_handlers(app)
 
     @app.get("/")
@@ -63,6 +68,16 @@ def create_app(
                 httponly=True,
             )
         return response
+
+    @app.get("/health")
+    def health() -> Response:
+        return make_response(
+            render_template(
+                "health.html",
+                sensors=_sensor_health_assembler().assemble(),
+                units=_systemd_status_reader().statuses(),
+            )
+        )
 
     @app.get("/api/readings")
     def latest_readings() -> Any:
@@ -110,6 +125,14 @@ def _reader() -> MeasurementReader:
 
 def _dashboard_assembler() -> DashboardAssembler:
     return cast(DashboardAssembler, current_app.extensions["dashboard_assembler"])
+
+
+def _sensor_health_assembler() -> SensorHealthAssembler:
+    return cast(SensorHealthAssembler, current_app.extensions["sensor_health_assembler"])
+
+
+def _systemd_status_reader() -> SystemdStatusProvider:
+    return cast(SystemdStatusProvider, current_app.extensions["systemd_status_reader"])
 
 
 def _thirty_days_ago() -> datetime:

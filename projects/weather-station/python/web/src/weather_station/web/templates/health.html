@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="60">
+    <title>System health · Weather station</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  </head>
+  <body class="min-h-screen bg-muted text-foreground antialiased">
+    <header class="border-b border-border bg-background">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+        <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Weather station</a>
+        <span class="text-sm font-medium">Read-only system health</span>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
+      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+        <h1 class="text-lg font-semibold">Sensors</h1>
+        <p class="mt-1 text-sm text-muted-foreground">Health is based on the latest stored measurement and configured freshness interval.</p>
+        {% if sensors %}
+          <div class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-[42rem] text-left text-sm">
+              <thead class="border-b border-border text-xs text-muted-foreground">
+                <tr>
+                  <th class="px-2 py-2 font-medium">Sensor / location</th>
+                  <th class="px-2 py-2 font-medium">Source / device</th>
+                  <th class="px-2 py-2 font-medium">Status</th>
+                  <th class="px-2 py-2 font-medium">Latest reading</th>
+                  <th class="px-2 py-2 font-medium">Device last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for sensor in sensors %}
+                  <tr class="border-b border-border last:border-0">
+                    <td class="px-2 py-3">
+                      <span class="block font-medium">{{ sensor.label }}</span>
+                      <span class="block break-all text-xs text-muted-foreground">{{ sensor.sensor_id }}</span>
+                      <span class="block text-xs text-muted-foreground">{{ sensor.location_id }}</span>
+                    </td>
+                    <td class="px-2 py-3">
+                      <span class="block">{{ sensor.source }}</span>
+                      <span class="block break-all text-xs text-muted-foreground">{{ sensor.device_id }}</span>
+                    </td>
+                    <td class="px-2 py-3">
+                      <span class="rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if sensor.status == 'Stale' or sensor.status == 'Disabled' }}">{{ sensor.status }}</span>
+                    </td>
+                    <td class="px-2 py-3 text-xs text-muted-foreground">{{ sensor.latest_reading_at.strftime('%b %d, %H:%M %Z') if sensor.latest_reading_at else 'Never' }}</td>
+                    <td class="px-2 py-3 text-xs text-muted-foreground">{{ sensor.device_last_seen_at.strftime('%b %d, %H:%M %Z') if sensor.device_last_seen_at else ('N/A' if sensor.source == 'local' else 'Not reported') }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No sensors are registered.</p>
+        {% endif %}
+      </section>
+
+      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+        <h2 class="text-lg font-semibold">Services and timers</h2>
+        <p class="mt-1 text-sm text-muted-foreground">Status is read from systemd on this Raspberry Pi. Configuration and restart actions remain available through the documented CLI and SSH procedures.</p>
+        <ul class="mt-4 divide-y divide-border">
+          {% for unit in units %}
+            <li class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+              <code class="break-all">{{ unit.name }}</code>
+              <span class="rounded-md border border-border px-2 py-0.5 text-xs font-medium">{{ unit.state }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <p class="text-sm text-muted-foreground"><a class="font-medium hover:text-foreground" href="{{ url_for('dashboard') }}">Back to dashboard</a></p>
+    </main>
+  </body>
+</html>
