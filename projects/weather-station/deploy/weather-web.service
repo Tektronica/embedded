@@ -1,6 +1,6 @@
 [Unit]
 Description=Weather station dashboard
-After=network.target weather-sensors.service
+After=network.target weather-acquisition.service
 
 [Service]
 User=pi

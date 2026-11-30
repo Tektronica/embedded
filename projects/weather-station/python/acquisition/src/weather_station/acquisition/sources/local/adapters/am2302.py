@@ -2,7 +2,7 @@ import time
 from datetime import datetime
 from datetime import timezone
 
-from weather_station.sensors.errors import SensorReadError
+from weather_station.acquisition.errors import SensorReadError
 from weather_station.shared.measurements import Measurement, make_measurement
 from weather_station.shared.registry import RELATIVE_HUMIDITY, TEMPERATURE
 

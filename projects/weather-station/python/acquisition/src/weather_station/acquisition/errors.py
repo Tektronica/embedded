@@ -21,12 +21,12 @@ class SensorNotRegistered(WeatherStationError):
     code = "sensor_not_registered"
 
 
-class SensorRegistrationConflict(WeatherStationError):
-    code = "sensor_registration_conflict"
+class InvalidAcquisitionConfiguration(WeatherStationError):
+    code = "invalid_acquisition_configuration"
 
 
-class InvalidCollectorConfiguration(WeatherStationError):
-    code = "invalid_collector_configuration"
+class InvalidIngestionConfiguration(WeatherStationError):
+    code = "invalid_ingestion_configuration"
 
 
 class NoSensorsDetected(WeatherStationError):

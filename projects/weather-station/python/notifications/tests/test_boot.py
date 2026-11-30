@@ -128,7 +128,10 @@ class LastReadingBeforeTests(unittest.TestCase):
             with sqlite3.connect(path) as connection:
                 connection.executescript(schema_sql())
                 connection.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
-                connection.execute("INSERT INTO sensors VALUES ('sensor-am2302', 'temperature_humidity')")
+                connection.execute(
+                    "INSERT INTO sensors (sensor_id, sensor_type) VALUES "
+                    "('sensor-am2302', 'temperature_humidity')"
+                )
                 for observed_at in (earlier, STARTED_AT + timedelta(minutes=1)):
                     utc_time = observed_at.astimezone(timezone.utc).isoformat()
                     connection.execute(

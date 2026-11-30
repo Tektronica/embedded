@@ -18,12 +18,20 @@ class MeasurementPersistenceError(WeatherStationError):
     code = "measurement_persistence_error"
 
 
+class MeasurementIdentityConflict(WeatherStationError):
+    code = "measurement_identity_conflict"
+
+
 class DatabaseUnavailable(WeatherStationError):
     code = "database_unavailable"
 
 
 class SchemaVersionMismatch(WeatherStationError):
     code = "schema_version_mismatch"
+
+
+class SensorRegistrationConflict(WeatherStationError):
+    code = "sensor_registration_conflict"
 
 
 class ConfigFileError(WeatherStationError):

@@ -3,16 +3,16 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
-from weather_station.sensors.contracts import Sensor
-from weather_station.sensors.detection import DetectedSensor
-from weather_station.sensors.errors import InvalidCollectorConfiguration, NoSensorsDetected
-from weather_station.sensors.recording import RecordingService
+from weather_station.acquisition.sources.local.contracts import LocalSensor
+from weather_station.acquisition.sources.local.detection import DetectedSensor
+from weather_station.acquisition.errors import InvalidAcquisitionConfiguration
+from weather_station.acquisition.recording import RecordingService
 
 
 PRUNE_INTERVAL = timedelta(hours=1)
 
 
-class Collector:
+class AcquisitionScheduler:
     """Polls every detected sensor on one interval. One failing sensor never stops the others."""
 
     def __init__(
@@ -24,12 +24,10 @@ class Collector:
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         if interval_seconds <= 0:
-            raise InvalidCollectorConfiguration("interval_seconds must be positive")
+            raise InvalidAcquisitionConfiguration("interval_seconds must be positive")
         if retention_days <= 0:
-            raise InvalidCollectorConfiguration("retention_days must be positive")
-        if not detected:
-            raise NoSensorsDetected("No configured sensor answered at startup")
-        self._sensors: list[Sensor] = [item.sensor for item in detected]
+            raise InvalidAcquisitionConfiguration("retention_days must be positive")
+        self._sensors: list[LocalSensor] = [item.sensor for item in detected]
         self._recorder = recorder
         self._interval_seconds = interval_seconds
         self._retention = timedelta(days=retention_days)
@@ -44,8 +42,7 @@ class Collector:
         for sensor in self._sensors:
             try:
                 measurements = sensor.read()
-                self._recorder.record_many(measurements)
-                stored += len(measurements)
+                stored += self._recorder.record_many(measurements)
             except Exception:
                 logging.exception("Reading %s failed", sensor.sensor_id)
         return stored

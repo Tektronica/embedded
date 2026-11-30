@@ -3,9 +3,9 @@ import unittest
 from types import ModuleType
 from unittest.mock import Mock, PropertyMock, patch
 
-from weather_station.sensors.adapters.am2302 import AM2302Sensor
-from weather_station.sensors.adapters.analog import AnalogSoilMoisture, AnalogWindVane
-from weather_station.sensors.adapters.wind_rain import PulseAnemometer, TippingBucketRainGauge
+from weather_station.acquisition.sources.local.adapters.am2302 import AM2302Sensor
+from weather_station.acquisition.sources.local.adapters.analog import AnalogSoilMoisture, AnalogWindVane
+from weather_station.acquisition.sources.local.adapters.wind_rain import PulseAnemometer, TippingBucketRainGauge
 
 
 def values_by_property(measurements: list[object]) -> dict[str, float]:
@@ -36,7 +36,7 @@ class AM2302SensorTests(unittest.TestCase):
                 create=True,
                 return_value=48.0,
             ),
-            patch("weather_station.sensors.adapters.am2302.time.sleep") as sleep,
+            patch("weather_station.acquisition.sources.local.adapters.am2302.time.sleep") as sleep,
         ):
             sensor = AM2302Sensor(sensor_id="sensor-am2302", gpio_pin=4)
             readings = sensor.read()
@@ -74,8 +74,8 @@ class AnalogSensorTests(unittest.TestCase):
 class PulseSensorTests(unittest.TestCase):
     def test_anemometer_calculates_speed_and_windowed_gust(self) -> None:
         with (
-            patch("weather_station.sensors.adapters.wind_rain.Button") as button_factory,
-            patch("weather_station.sensors.adapters.wind_rain.time.monotonic", side_effect=[10.0, 12.0, 13.0]),
+            patch("weather_station.acquisition.sources.local.adapters.wind_rain.Button") as button_factory,
+            patch("weather_station.acquisition.sources.local.adapters.wind_rain.time.monotonic", side_effect=[10.0, 12.0, 13.0]),
         ):
             sensor = PulseAnemometer(meters_per_second_per_hz=2.5)
             callback = button_factory.return_value.when_pressed
@@ -97,8 +97,8 @@ class PulseSensorTests(unittest.TestCase):
 
     def test_rain_rate_uses_new_tips_and_accumulation_uses_si_units(self) -> None:
         with (
-            patch("weather_station.sensors.adapters.wind_rain.Button") as button_factory,
-            patch("weather_station.sensors.adapters.wind_rain.time.monotonic", side_effect=[0.0, 3600.0, 7200.0]),
+            patch("weather_station.acquisition.sources.local.adapters.wind_rain.Button") as button_factory,
+            patch("weather_station.acquisition.sources.local.adapters.wind_rain.time.monotonic", side_effect=[0.0, 3600.0, 7200.0]),
         ):
             sensor = TippingBucketRainGauge(mm_per_tip=0.25)
             callback = button_factory.return_value.when_pressed

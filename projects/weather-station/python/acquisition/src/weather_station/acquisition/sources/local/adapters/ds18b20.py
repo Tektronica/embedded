@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from w1thermsensor import W1ThermSensor
-from weather_station.sensors.errors import SensorUnavailable
+from weather_station.acquisition.errors import SensorUnavailable
 from weather_station.shared.measurements import Measurement, make_measurement
 from weather_station.shared.registry import TEMPERATURE
 

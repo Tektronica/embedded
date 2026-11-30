@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "weather-station-shared"
 version = "0.1.0"
-description = "Measurement model, sensor catalog, read contract, and SQLite schema shared by the weather station packages"
+description = "Measurement contracts, sensor catalog, and SQLite read/write access shared by the weather station packages"
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2,<3", "python-dotenv"]
 

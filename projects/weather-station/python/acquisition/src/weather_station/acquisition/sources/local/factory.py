@@ -3,11 +3,11 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
-from weather_station.sensors.config import SensorConfig
-from weather_station.sensors.contracts import Sensor
-from weather_station.sensors.errors import InvalidSensorConfiguration
+from weather_station.acquisition.config import LocalSensorConfig
+from weather_station.acquisition.sources.local.contracts import LocalSensor
+from weather_station.acquisition.errors import InvalidSensorConfiguration
 
-Builder = Callable[[str, dict[str, Any], "SensorFactory"], Sensor]
+Builder = Callable[[str, dict[str, Any], "SensorFactory"], LocalSensor]
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class SensorFactory:
     def models(self) -> tuple[str, ...]:
         return tuple(sorted(self._builders))
 
-    def build(self, config: SensorConfig) -> Sensor:
+    def build(self, config: LocalSensorConfig) -> LocalSensor:
         builder = self._builders.get(config.model)
         if builder is None:
             raise InvalidSensorConfiguration(
@@ -59,7 +59,7 @@ class SensorFactory:
     def adc(self, address: int) -> Any:
         """One ADS1115 per I2C address, shared by every analog sensor wired to it."""
         if address not in self._adcs:
-            from weather_station.sensors.adapters.analog import ADS1115
+            from weather_station.acquisition.sources.local.adapters.analog import ADS1115
 
             self._adcs[address] = ADS1115(address=address)
         return self._adcs[address]
@@ -111,8 +111,8 @@ def _take(
     return result
 
 
-def _am2302(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.am2302 import AM2302Sensor
+def _am2302(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.am2302 import AM2302Sensor
 
     return AM2302Sensor(
         sensor_id=sensor_id,
@@ -120,8 +120,8 @@ def _am2302(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> 
     )
 
 
-def _bme280(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.bme280 import BME280Sensor
+def _bme280(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.bme280 import BME280Sensor
 
     return BME280Sensor(
         sensor_id=sensor_id,
@@ -129,29 +129,29 @@ def _bme280(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> 
     )
 
 
-def _sgp30(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.sgp30 import SGP30Sensor
+def _sgp30(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.sgp30 import SGP30Sensor
 
     _take(options, sensor_id, {})
     return SGP30Sensor(sensor_id=sensor_id)
 
 
-def _veml6075(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.uv_light import VEML6075Sensor
+def _veml6075(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.uv_light import VEML6075Sensor
 
     _take(options, sensor_id, {})
     return VEML6075Sensor(sensor_id=sensor_id)
 
 
-def _bh1750(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.uv_light import BH1750Sensor
+def _bh1750(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.uv_light import BH1750Sensor
 
     _take(options, sensor_id, {})
     return BH1750Sensor(sensor_id=sensor_id)
 
 
-def _ds18b20(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.ds18b20 import DS18B20Sensor
+def _ds18b20(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.ds18b20 import DS18B20Sensor
 
     return DS18B20Sensor(
         sensor_id=sensor_id,
@@ -159,8 +159,8 @@ def _ds18b20(sensor_id: str, options: dict[str, Any], factory: SensorFactory) ->
     )
 
 
-def _as3935(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.as3935 import AS3935Sensor
+def _as3935(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.as3935 import AS3935Sensor
 
     return AS3935Sensor(
         sensor_id=sensor_id,
@@ -168,8 +168,8 @@ def _as3935(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> 
     )
 
 
-def _anemometer(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.wind_rain import PulseAnemometer
+def _anemometer(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.wind_rain import PulseAnemometer
 
     allowed = {
         "gpio": _int("gpio_pin", 0, 27),
@@ -179,8 +179,8 @@ def _anemometer(sensor_id: str, options: dict[str, Any], factory: SensorFactory)
     return PulseAnemometer(sensor_id=sensor_id, **_take(options, sensor_id, allowed))
 
 
-def _rain_gauge(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.wind_rain import TippingBucketRainGauge
+def _rain_gauge(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.wind_rain import TippingBucketRainGauge
 
     allowed = {
         "gpio": _int("gpio_pin", 0, 27),
@@ -189,8 +189,8 @@ def _rain_gauge(sensor_id: str, options: dict[str, Any], factory: SensorFactory)
     return TippingBucketRainGauge(sensor_id=sensor_id, **_take(options, sensor_id, allowed))
 
 
-def _wind_vane(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.analog import AnalogWindVane
+def _wind_vane(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.analog import AnalogWindVane
 
     kwargs = _take(
         options,
@@ -204,8 +204,8 @@ def _wind_vane(sensor_id: str, options: dict[str, Any], factory: SensorFactory) 
     return AnalogWindVane(adc, sensor_id=sensor_id, **kwargs)
 
 
-def _soil_moisture(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> Sensor:
-    from weather_station.sensors.adapters.analog import AnalogSoilMoisture
+def _soil_moisture(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+    from weather_station.acquisition.sources.local.adapters.analog import AnalogSoilMoisture
 
     allowed = {
         "adc_address": _int("adc_address", 0, 127),

@@ -3,9 +3,9 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "weather-station-sensors"
+name = "weather-station-acquisition"
 version = "0.1.0"
-description = "Sensor adapters, sampling loop, and the only writer of the weather station database"
+description = "Local sensor acquisition, measurement validation, and ESP32 measurement ingestion"
 requires-python = ">=3.12"
 dependencies = [
     "weather-station-shared",
@@ -19,6 +19,9 @@ dependencies = [
     "gpiozero",
     "w1thermsensor",
 ]
+
+[project.scripts]
+weather-station-devices = "weather_station.acquisition.device_admin:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -25,7 +25,7 @@ class SQLiteMeasurementReader:
     def _connection(self) -> Iterator[sqlite3.Connection]:
         if not self.database_path.exists():
             raise DatabaseUnavailable(
-                f"No database at {self.database_path}. Start the sensors service to create it."
+                f"No database at {self.database_path}. Start the acquisition service to create it."
             )
         connection: sqlite3.Connection | None = None
         try:

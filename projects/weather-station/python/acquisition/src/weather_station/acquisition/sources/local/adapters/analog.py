@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 
-from weather_station.sensors.errors import InvalidSensorConfiguration
+from weather_station.acquisition.errors import InvalidSensorConfiguration
 from weather_station.shared.measurements import Measurement, make_measurement
 from weather_station.shared.registry import ADC_VOLTAGE, SOIL_MOISTURE, WIND_DIRECTION
 

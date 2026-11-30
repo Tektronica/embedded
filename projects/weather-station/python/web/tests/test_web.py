@@ -15,7 +15,7 @@ from weather_station.web.app import create_app
 
 
 def create_database(path: Path) -> sqlite3.Connection:
-    """Builds the database the way the sensors package would, without importing it."""
+    """Builds the database the way acquisition would, without importing the writer."""
     connection = sqlite3.connect(path)
     connection.executescript(schema_sql())
     connection.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))

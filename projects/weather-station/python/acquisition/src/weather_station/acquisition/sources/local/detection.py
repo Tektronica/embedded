@@ -1,16 +1,16 @@
 import logging
 from dataclasses import dataclass
 
-from weather_station.sensors.config import SensorConfig
-from weather_station.sensors.contracts import Sensor
-from weather_station.sensors.factory import SensorFactory
-from weather_station.sensors.errors import InvalidSensorConfiguration, SensorUnavailable
+from weather_station.acquisition.config import LocalSensorConfig
+from weather_station.acquisition.sources.local.contracts import LocalSensor
+from weather_station.acquisition.sources.local.factory import SensorFactory
+from weather_station.acquisition.errors import InvalidSensorConfiguration, SensorUnavailable
 from weather_station.shared.measurements import Measurement
 
 
 @dataclass(frozen=True)
 class DetectedSensor:
-    sensor: Sensor
+    sensor: LocalSensor
     first_reading: list[Measurement]
 
 
@@ -24,10 +24,10 @@ class SensorDetector:
     def __init__(self, factory: SensorFactory) -> None:
         self._factory = factory
 
-    def detect(self, configs: list[SensorConfig]) -> list[DetectedSensor]:
+    def detect(self, configs: list[LocalSensorConfig]) -> list[DetectedSensor]:
         detected: list[DetectedSensor] = []
         for config in configs:
-            sensor: Sensor | None = None
+            sensor: LocalSensor | None = None
             try:
                 sensor = self._factory.build(config)
                 detected.append(DetectedSensor(sensor, sensor.read()))
@@ -41,7 +41,7 @@ class SensorDetector:
         return detected
 
 
-def _close_quietly(sensor: Sensor) -> None:
+def _close_quietly(sensor: LocalSensor) -> None:
     try:
         sensor.close()
     except Exception:

@@ -6,8 +6,12 @@
     "interval_seconds": 60,
     "retention_days": 30,
     "devices": [
-      { "id": "sensor-am2302", "model": "am2302", "gpio": 4 }
+      { "id": "sensor-am2302", "source": "local", "model": "am2302", "gpio": 4 }
     ]
+  },
+  "ingestion": {
+    "host": "0.0.0.0",
+    "port": 8765
   },
   "status": {
     "stale_after_minutes": 5

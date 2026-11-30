@@ -36,7 +36,9 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
     def test_reads_registered_sensors(self) -> None:
         self._create()
         with sqlite3.connect(self.path) as connection:
-            connection.execute("INSERT INTO sensors VALUES ('sensor-am2302', 'temperature_humidity')")
+            connection.execute(
+                "INSERT INTO sensors (sensor_id, sensor_type) VALUES ('sensor-am2302', 'temperature_humidity')"
+            )
 
         sensors = SQLiteMeasurementReader(self.path).registered_sensors()
 
@@ -52,7 +54,9 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
         self._create()
         start = datetime(2026, 10, 1, tzinfo=timezone.utc)
         with sqlite3.connect(self.path) as connection:
-            connection.execute("INSERT INTO sensors VALUES ('sensor-am2302', 'temperature_humidity')")
+            connection.execute(
+                "INSERT INTO sensors (sensor_id, sensor_type) VALUES ('sensor-am2302', 'temperature_humidity')"
+            )
             for minute in range(5):
                 observed_at = (start + timedelta(minutes=minute)).isoformat()
                 connection.execute(
@@ -71,8 +75,12 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
         start = datetime(2026, 10, 1, tzinfo=timezone.utc)
         cutoff = start + timedelta(minutes=3)
         with sqlite3.connect(self.path) as connection:
-            connection.execute("INSERT INTO sensors VALUES ('sensor-bme280', 'temperature_humidity')")
-            connection.execute("INSERT INTO sensors VALUES ('sensor-am2302', 'temperature_humidity')")
+            connection.execute(
+                "INSERT INTO sensors (sensor_id, sensor_type) VALUES ('sensor-bme280', 'temperature_humidity')"
+            )
+            connection.execute(
+                "INSERT INTO sensors (sensor_id, sensor_type) VALUES ('sensor-am2302', 'temperature_humidity')"
+            )
             self._insert_temperature(connection, "sensor-am2302", start, 290.0)
             self._insert_temperature(connection, "sensor-am2302", start + timedelta(minutes=2), 292.0)
             self._insert_temperature(connection, "sensor-am2302", cutoff, 293.0)
@@ -90,7 +98,9 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
         self._create()
         start = datetime(2026, 10, 1, tzinfo=timezone.utc)
         with sqlite3.connect(self.path) as connection:
-            connection.execute("INSERT INTO sensors VALUES ('sensor-am2302', 'temperature_humidity')")
+            connection.execute(
+                "INSERT INTO sensors (sensor_id, sensor_type) VALUES ('sensor-am2302', 'temperature_humidity')"
+            )
             self._insert_temperature(connection, "sensor-am2302", start, 290.0)
 
         self.assertEqual(SQLiteMeasurementReader(self.path).latest_before(start), [])
@@ -118,7 +128,7 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
 
         with self.assertRaises(MeasurementPersistenceError):
             with reader._connection() as connection:
-                connection.execute("INSERT INTO sensors VALUES ('x', 'uv')")
+                connection.execute("INSERT INTO sensors (sensor_id, sensor_type) VALUES ('x', 'uv')")
 
 
 if __name__ == "__main__":

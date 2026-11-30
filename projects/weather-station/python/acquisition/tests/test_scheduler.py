@@ -4,12 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from weather_station.sensors.collector import Collector
-from weather_station.sensors.db.sqlite_writer import SQLiteMeasurementWriter
-from weather_station.sensors.detection import DetectedSensor
-from weather_station.sensors.errors import InvalidCollectorConfiguration, NoSensorsDetected
-from weather_station.sensors.recording import RecordingService
+from weather_station.acquisition.scheduler import AcquisitionScheduler
+from weather_station.acquisition.sources.local.detection import DetectedSensor
+from weather_station.acquisition.errors import InvalidAcquisitionConfiguration
+from weather_station.acquisition.recording import RecordingService
 from weather_station.shared.db.sqlite_reader import SQLiteMeasurementReader
+from weather_station.shared.db.sqlite_writer import SQLiteMeasurementWriter
 from weather_station.shared.measurements import Measurement
 from weather_station.shared.registry import RELATIVE_HUMIDITY, TEMPERATURE
 
@@ -62,8 +62,8 @@ class RecorderSpy:
     def register_sensor(self, sensor_id: str, sensor_type: str) -> None:
         pass
 
-    def record_many(self, measurements: list[Measurement]) -> None:
-        pass
+    def record_many(self, measurements: list[Measurement]) -> int:
+        return len(measurements)
 
     def prune_observed_before(self, cutoff: datetime) -> int:
         self.cutoffs.append(cutoff)
@@ -72,7 +72,7 @@ class RecorderSpy:
         return 3
 
 
-class CollectorTests(unittest.TestCase):
+class AcquisitionSchedulerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = TemporaryDirectory()
         self.path = Path(self.directory.name) / "readings.sqlite3"
@@ -83,7 +83,7 @@ class CollectorTests(unittest.TestCase):
 
     def test_registers_detected_sensors_and_stores_their_first_reading(self) -> None:
         sensor = SensorStub("sensor-am2302")
-        Collector([DetectedSensor(sensor, sensor.read())], self.recorder, 60, 30)
+        AcquisitionScheduler([DetectedSensor(sensor, sensor.read())], self.recorder, 60, 30)
 
         latest = SQLiteMeasurementReader(self.path).latest()
 
@@ -92,7 +92,7 @@ class CollectorTests(unittest.TestCase):
 
     def test_one_failing_sensor_does_not_stop_the_others(self) -> None:
         good, flaky = SensorStub("good"), SensorStub("flaky")
-        collector = Collector(
+        collector = AcquisitionScheduler(
             [DetectedSensor(good, good.read()), DetectedSensor(flaky, flaky.read())],
             self.recorder,
             60,
@@ -107,9 +107,9 @@ class CollectorTests(unittest.TestCase):
 
     def test_run_closes_every_sensor_on_interrupt(self) -> None:
         sensors = [SensorStub("a"), SensorStub("b")]
-        collector = Collector([DetectedSensor(s, s.read()) for s in sensors], self.recorder, 1, 30)
+        collector = AcquisitionScheduler([DetectedSensor(s, s.read()) for s in sensors], self.recorder, 1, 30)
 
-        with patch("weather_station.sensors.collector.time.sleep", side_effect=KeyboardInterrupt):
+        with patch("weather_station.acquisition.scheduler.time.sleep", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 collector.run()
 
@@ -117,15 +117,15 @@ class CollectorTests(unittest.TestCase):
 
     def test_rejects_a_non_positive_interval(self) -> None:
         sensor = SensorStub("sensor-am2302")
-        with self.assertRaisesRegex(InvalidCollectorConfiguration, "must be positive"):
-            Collector([DetectedSensor(sensor, [])], self.recorder, 0, 30)
+        with self.assertRaisesRegex(InvalidAcquisitionConfiguration, "must be positive"):
+            AcquisitionScheduler([DetectedSensor(sensor, [])], self.recorder, 0, 30)
 
     def test_rejects_a_non_positive_retention(self) -> None:
         sensor = SensorStub("sensor-am2302")
-        with self.assertRaisesRegex(InvalidCollectorConfiguration, "retention_days must be positive"):
-            Collector([DetectedSensor(sensor, [])], self.recorder, 60, 0)
+        with self.assertRaisesRegex(InvalidAcquisitionConfiguration, "retention_days must be positive"):
+            AcquisitionScheduler([DetectedSensor(sensor, [])], self.recorder, 60, 0)
 
-    def run_with_sleeps(self, collector: Collector, clock: FakeClock, sleeps: list[timedelta]) -> None:
+    def run_with_sleeps(self, collector: AcquisitionScheduler, clock: FakeClock, sleeps: list[timedelta]) -> None:
         remaining = iter(sleeps)
 
         def fake_sleep(_: float) -> None:
@@ -134,14 +134,14 @@ class CollectorTests(unittest.TestCase):
             except StopIteration:
                 raise KeyboardInterrupt
 
-        with patch("weather_station.sensors.collector.time.sleep", side_effect=fake_sleep):
+        with patch("weather_station.acquisition.scheduler.time.sleep", side_effect=fake_sleep):
             with self.assertRaises(KeyboardInterrupt):
                 collector.run()
 
     def test_prunes_at_startup_then_at_most_once_per_hour(self) -> None:
         sensor = SensorStub("sensor-am2302")
         clock, spy = FakeClock(), RecorderSpy()
-        collector = Collector([DetectedSensor(sensor, [])], spy, 60, 7, clock)  # type: ignore[arg-type]
+        collector = AcquisitionScheduler([DetectedSensor(sensor, [])], spy, 60, 7, clock)  # type: ignore[arg-type]
         start = clock.current
         retention = timedelta(days=7)
 
@@ -156,7 +156,7 @@ class CollectorTests(unittest.TestCase):
     def test_pruning_failure_is_logged_and_collection_continues(self) -> None:
         sensor = SensorStub("sensor-am2302")
         clock, spy = FakeClock(), RecorderSpy(fails=True)
-        collector = Collector([DetectedSensor(sensor, [])], spy, 60, 7, clock)  # type: ignore[arg-type]
+        collector = AcquisitionScheduler([DetectedSensor(sensor, [])], spy, 60, 7, clock)  # type: ignore[arg-type]
 
         with self.assertLogs(level="ERROR"):
             self.run_with_sleeps(collector, clock, [timedelta(hours=2)])
@@ -164,9 +164,10 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(sensor.read_count, 1)
         self.assertEqual(len(spy.cutoffs), 2)
 
-    def test_refuses_to_start_with_no_detected_sensors(self) -> None:
-        with self.assertRaises(NoSensorsDetected):
-            Collector([], self.recorder, 60, 30)
+    def test_allows_no_local_sensors_when_remote_ingestion_is_available(self) -> None:
+        scheduler = AcquisitionScheduler([], self.recorder, 60, 30)
+
+        self.assertEqual(scheduler.collect_once(), 0)
 
 
 if __name__ == "__main__":

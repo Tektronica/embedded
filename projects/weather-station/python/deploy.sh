@@ -5,7 +5,9 @@ set -eu
 
 TIMERS="weather-digest.timer weather-alarm.timer"
 BOOT_UNITS="weather-boot.service"
-UNITS="weather-sensors.service weather-web.service weather-digest.service weather-alarm.service $TIMERS $BOOT_UNITS"
+UNITS="weather-acquisition.service weather-web.service weather-digest.service weather-alarm.service $TIMERS $BOOT_UNITS"
+LEGACY_ACQUISITION_UNIT=weather-sensors.service
+STOP_UNITS="$TIMERS weather-digest.service weather-alarm.service weather-web.service weather-acquisition.service $LEGACY_ACQUISITION_UNIT"
 TIME_WAIT_UNIT=systemd-time-wait-sync.service
 TIME_WAIT_DROPIN_DIR=/etc/systemd/system/systemd-time-wait-sync.service.d
 UNIT_TEMPLATE_DIR=/home/pi/embedded/projects/weather-station/python
@@ -34,7 +36,17 @@ main() {
     fi
   done
 
-  sudo systemctl stop $TIMERS weather-web.service weather-sensors.service 2>/dev/null || true
+  for unit in $STOP_UNITS; do
+    load_state=$(systemctl show --property=LoadState --value "$unit")
+    if [ "$load_state" = "loaded" ]; then
+      sudo systemctl stop "$unit"
+    fi
+  done
+  legacy_load_state=$(systemctl show --property=LoadState --value "$LEGACY_ACQUISITION_UNIT")
+  if [ "$legacy_load_state" = "loaded" ]; then
+    sudo systemctl disable "$LEGACY_ACQUISITION_UNIT"
+  fi
+  sudo rm -f "/etc/systemd/system/$LEGACY_ACQUISITION_UNIT"
 
   ./init.sh services
 
@@ -48,7 +60,7 @@ main() {
   sudo systemctl daemon-reload
   sudo systemctl enable "$TIME_WAIT_UNIT"
 
-  sudo systemctl enable --now weather-sensors.service
+  sudo systemctl enable --now weather-acquisition.service
   sudo systemctl enable --now weather-web.service
   for timer in $TIMERS; do
     case " $enabled_units " in
@@ -62,7 +74,7 @@ main() {
       *) echo "Left $unit disabled" ;;
     esac
   done
-  systemctl --no-pager status weather-sensors.service weather-web.service $TIMERS
+  systemctl --no-pager status weather-acquisition.service weather-web.service $TIMERS
 }
 
 # git pull can rewrite this file mid-run. sh parses main whole and reads this line before it runs.
