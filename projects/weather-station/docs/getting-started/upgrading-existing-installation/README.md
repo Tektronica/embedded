@@ -45,7 +45,7 @@ Run from `projects/weather-station/python`, as the user the services run as:
 
 ## Database compatibility
 
-The acquisition writer migrates the version 1 SQLite database additively: it marks existing sensors as local by default, creates the remote credential table, and advances the schema version. Existing sensor and measurement rows are not rebuilt or deleted. Keep the backup until the dashboard and digest have been checked.
+The acquisition writer migrates version 1 and version 2 databases to the current schema. Existing local sensors are associated with the Raspberry Pi device; legacy remote credentials move to device records, with each existing remote sensor preserved as a one-sensor device. Sensor IDs, measurement rows, credential hashes, enabled status, and last-seen timestamps are preserved. Keep the backup until the dashboard and digest have been checked.
 
 ## Roll back
 
