@@ -1,38 +1,49 @@
 # Troubleshoot
 
-## Sensor not detected
+## Local sensor not detected
 
 Check the `sensors.devices` model and options in `config.json`, wiring, power, I²C address, GPIO permissions, and Raspberry Pi interfaces such as 1-Wire. Sensor configuration errors stop startup; a hardware read failure logs `Not detected` and skips that sensor. Inspect logs with:
 
 ```bash
-sudo journalctl -u weather-sensors.service -b --no-pager
+sudo journalctl -u weather-acquisition.service -b --no-pager
 ```
 
-If the log says `The platform library 'gpiod' was not found`, rebuild the sensors environment so it installs the declared Linux dependency:
+If the log says `The platform library 'gpiod' was not found`, rebuild the acquisition environment so it installs the declared Linux dependency:
 
 ```bash
 cd projects/weather-station/python
-sudo systemctl stop weather-sensors.service
-./init.sh services sensors
-sudo systemctl start weather-sensors.service
+sudo systemctl stop weather-acquisition.service
+./init.sh services acquisition
+sudo systemctl start weather-acquisition.service
 ```
 
-After changing hardware or `config.json`, restart the collector:
+After changing hardware or `config.json`, restart acquisition:
 
 ```bash
-sudo systemctl restart weather-sensors.service
+sudo systemctl restart weather-acquisition.service
 ```
+
+## Remote ESP32 readings are missing
+
+The acquisition service starts its HTTP listener when pairing is enabled or a paired remote sensor exists in SQLite. For pairing, check that `WEATHER_SENSOR_PAIRING_TOKEN` is configured with at least 32 characters and matches the ESP32's pairing secret. For telemetry, check that the ESP32 retained the issued device credential in NVS and is sending to the Pi's configured `ingestion.host` and `ingestion.port`. Confirm the LAN permits that traffic; inspect logs without printing credentials:
+
+```bash
+sudo systemctl status weather-acquisition.service
+sudo journalctl -u weather-acquisition.service -b --no-pager
+```
+
+The ESP32 must send a timezone-aware timestamp and property/unit pairs supported by its configured `sensor_type`. See [Remote ESP32 sensors](../../hardware-configuration/remote-sensors/README.md) for the request format and response codes.
 
 ## Web shows no data or returns 503
 
-Check that the sensors service started and initialized the database, then verify all services use the same `storage.database_path` in `config.json` and the same `WorkingDirectory`:
+Check that acquisition initialized the database, then verify all services use the same `storage.database_path` in `config.json` and the same `WorkingDirectory`:
 
 ```bash
-sudo systemctl status weather-sensors.service weather-web.service
+sudo systemctl status weather-acquisition.service weather-web.service
 sudo journalctl -u weather-web.service -b --no-pager
 ```
 
-The web and digest packages open SQLite read-only and reject missing or unsupported schema versions. Start the sensors writer first.
+The web and notification packages open SQLite read-only and reject missing or unsupported schema versions. The acquisition service must have created the database first; it does not need to be continuously running for the web app to serve existing history.
 
 ## Digest email fails
 

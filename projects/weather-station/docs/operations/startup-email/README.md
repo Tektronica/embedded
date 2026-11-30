@@ -25,7 +25,7 @@ The start time is the current time minus the system uptime from `/proc/uptime`. 
 ## Limits
 
 - The Pi has no real-time clock. After a power outage the clock starts from the last saved time until NTP syncs.
-- `weather-sensors.service` and `weather-boot.service` wait for `time-sync.target`. `systemd-time-wait-sync.service` holds that target until the clock syncs.
+- `weather-acquisition.service` and `weather-boot.service` wait for `time-sync.target`. `systemd-time-wait-sync.service` holds that target until the clock syncs.
 - The wait is capped at 2 minutes. A Pi with no network starts collecting after that, with an unsynced clock.
 - An offline boot can still stamp readings and the start time with wrong times until the clock syncs. An RTC module removes the problem.
 - The gap is only as correct as the clock at the time the email is built.

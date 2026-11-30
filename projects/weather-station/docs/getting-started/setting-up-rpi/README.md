@@ -17,7 +17,7 @@ python3 -m venv --help
 
 If either check fails, install a supported Python and venv package using the instructions for the installed Raspberry Pi OS release. The sensors use Adafruit Blinka and GPIO libraries; follow the current [Adafruit DHT Raspberry Pi setup guide](https://docs.circuitpython.org/projects/dht/en/latest/) for OS-level GPIO requirements and permissions. Don't run the service with `sudo` merely to work around missing GPIO access.
 
-The sensors package installs the Linux `gpiod` binding into its virtual environment. The `python3-dev` package below is needed if pip has to build it from source.
+The acquisition package installs the Linux `gpiod` binding into its virtual environment. The `python3-dev` package below is needed if pip has to build it from source.
 
 Install the packages that build `lgpio`. PyPI has no `lgpio` wheel for the Pi, so pip builds it from source:
 

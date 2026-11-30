@@ -52,10 +52,10 @@ From `projects/weather-station/python`, as the user the services run as:
 
 1. Pulls the current branch with `git pull --ff-only`.
 2. Stops any running weather station units.
-3. Rebuilds `.venv-sensors`, `.venv-web`, and `.venv-notifications` with `./init.sh services`.
+3. Rebuilds `.venv-acquisition`, `.venv-web`, and `.venv-notifications` with `./init.sh services`.
 4. Copies the units from `deploy/` into `/etc/systemd/system/`, with `User` set to the current user and paths set to this checkout.
-5. Installs a 2 minute timeout for `systemd-time-wait-sync.service` and enables it, so the sensors and boot units wait for the clock to sync before they start.
-6. Enables and starts the sensors service, then the web service, the digest timer, and the alarm timer. Enables the boot email unit without starting it.
+5. Installs a 2 minute timeout for `systemd-time-wait-sync.service` and enables it, so the acquisition and boot units wait for the clock to sync before they start.
+6. Enables and starts the acquisition service, then the web service, the digest timer, and the alarm timer. Enables the boot email unit without starting it.
 
 The units in `deploy/` use `pi` and `/home/pi/embedded` as placeholders. `deploy.sh` replaces both, so any username and checkout location work.
 
@@ -68,8 +68,8 @@ Run `./deploy.sh` again. The pull stops the deploy before any service is touched
 ## Check
 
 ```bash
-systemctl status weather-sensors.service weather-web.service weather-digest.timer weather-alarm.timer
-journalctl -u weather-sensors.service -f
+systemctl status weather-acquisition.service weather-web.service weather-digest.timer weather-alarm.timer
+journalctl -u weather-acquisition.service -f
 ```
 
 See [Troubleshooting](../../operations/troubleshooting/README.md) when a service doesn't start.

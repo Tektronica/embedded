@@ -1,6 +1,6 @@
 # Weather Station
 
-A Raspberry Pi weather station with a sensor collector, SQLite history, a local Flask dashboard, and a daily email digest. Python services run as separate packages and systemd units. Start with the guide for the task you need:
+A Raspberry Pi weather station with a sensor acquisition service, SQLite history, a local Flask dashboard, and scheduled email notifications. Local sensors are polled on the Pi; configured ESP32 sensors push readings to the same acquisition service. The web and notification services read the database independently.
 
 ## Getting started
 
@@ -25,4 +25,4 @@ A Raspberry Pi weather station with a sensor collector, SQLite history, a local 
 - [Startup email](docs/operations/startup-email/README.md)
 - [Troubleshoot services and sensors](docs/operations/troubleshooting/README.md)
 
-The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf). The shipped `config.example.json` enables the AM2302; other adapters need their hardware connected and configured before use.
+The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf). The shipped `config.example.json` enables the AM2302; other local adapters need their hardware connected and configured before use. See [Remote ESP32 sensors](docs/hardware-configuration/remote-sensors/README.md) for network ingestion.

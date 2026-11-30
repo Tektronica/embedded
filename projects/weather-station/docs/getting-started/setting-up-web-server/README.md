@@ -1,6 +1,6 @@
 # Set Up Web Server
 
-The web package is read-only. It serves the dashboard and API from the SQLite file written by the sensors service.
+The web package is read-only. It serves the dashboard and API from the SQLite file written by the acquisition service.
 
 ## Run manually
 
@@ -22,7 +22,7 @@ sudo systemctl enable --now weather-web.service
 sudo systemctl status weather-web.service
 ```
 
-The sensors service should be started first so it can create the database. The web service returns a structured 503 if the database doesn't exist or has an unsupported schema version. See [Troubleshooting](../../operations/troubleshooting/README.md).
+The acquisition service should be started first on a new installation so it can create the database. After that, the web service can run independently of acquisition; it continues to serve stored history while acquisition is stopped. It returns a structured 503 if the database doesn't exist or has an unsupported schema version. See [Troubleshooting](../../operations/troubleshooting/README.md).
 
 ## Units
 
