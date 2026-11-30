@@ -15,6 +15,7 @@ from weather_station.notifications.boot import (
     run_boot,
 )
 from weather_station.notifications.contracts import Notification
+from weather_station.shared.contracts import RegisteredSensor
 from weather_station.shared.db import SCHEMA_VERSION, schema_sql
 from weather_station.shared.db.sqlite_reader import SQLiteMeasurementReader
 from weather_station.shared.measurements import Measurement, StoredMeasurement
@@ -43,7 +44,7 @@ class ReaderFake:
     def __init__(self, latest: list[StoredMeasurement]) -> None:
         self._latest = latest
 
-    def registered_sensors(self) -> list[tuple[str, str]]:
+    def registered_sensors(self) -> list[RegisteredSensor]:
         return []
 
     def sensor_type(self, sensor_id: str) -> str | None:

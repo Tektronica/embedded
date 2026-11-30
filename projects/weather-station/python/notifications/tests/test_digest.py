@@ -2,6 +2,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from weather_station.notifications.digest import DigestBuilder
+from weather_station.shared.contracts import RegisteredSensor
 from weather_station.shared.measurements import Measurement, StoredMeasurement
 from weather_station.shared.registry import RELATIVE_HUMIDITY, TEMPERATURE
 from weather_station.shared.units import CELSIUS, FAHRENHEIT
@@ -40,8 +41,20 @@ class ReaderStub:
     def __init__(self, history: dict[str, list[StoredMeasurement]]) -> None:
         self._history = history
 
-    def registered_sensors(self) -> list[tuple[str, str]]:
-        return [("sensor-am2302", "temperature_humidity")] if self._history else []
+    def registered_sensors(self) -> list[RegisteredSensor]:
+        if not self._history:
+            return []
+        return [
+            RegisteredSensor(
+                "sensor-am2302",
+                "temperature_humidity",
+                "local",
+                "local:rpi-station",
+                "unassigned",
+                True,
+                None,
+            )
+        ]
 
     def sensor_type(self, sensor_id: str) -> str | None:
         return "temperature_humidity"
@@ -72,7 +85,7 @@ class DigestBuilderTests(unittest.TestCase):
         body = notification.body
 
         self.assertEqual(notification.subject, "Weather station summary for 2026-10-20")
-        self.assertIn("Temperature and humidity (sensor-am2302)", body)
+        self.assertIn("Temperature and humidity (sensor-am2302; location: unassigned)", body)
         self.assertIn("Latest: 20.0 °C (68.0 °F) at 2026-10-20 06:00 UTC", body)
         self.assertIn("Latest: 40.0 % at 2026-10-20 06:00 UTC", body)
 
@@ -224,7 +237,10 @@ class DigestBuilderTests(unittest.TestCase):
     def test_sensor_without_readings_says_no_readings_yet(self) -> None:
         body = self.build_body({TEMPERATURE.property_id: []})
 
-        self.assertIn("Temperature and humidity (sensor-am2302)\n  No readings yet.", body)
+        self.assertIn(
+            "Temperature and humidity (sensor-am2302; location: unassigned)\n  No readings yet.",
+            body,
+        )
 
     def test_digest_with_no_sensors_says_so(self) -> None:
         notification = DigestBuilder(ReaderStub({}), CELSIUS).build(NOW)

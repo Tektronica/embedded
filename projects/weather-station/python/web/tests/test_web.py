@@ -1,10 +1,11 @@
 import json
 import sqlite3
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from uuid import uuid4
 
 from flask import Flask
 
@@ -23,18 +24,23 @@ def create_database(path: Path) -> sqlite3.Connection:
     return connection
 
 
-def insert_reading(connection: sqlite3.Connection, value: float) -> None:
+def insert_reading(
+    connection: sqlite3.Connection,
+    value: float,
+    age: timedelta = timedelta(0),
+) -> None:
     connection.execute(
         "INSERT OR IGNORE INTO sensors (sensor_id, sensor_type) VALUES ('sensor-am2302', 'temperature_humidity')"
     )
+    observed_at = (datetime.now(timezone.utc) - age).isoformat()
     connection.execute(
         """
         INSERT INTO measurements
             (id, created_at, observed_at, sensor_id, property_id, value, unit, quality, uncertainty)
-        VALUES ('8a1f3e2c-0000-4000-8000-000000000001', '2026-10-19T12:00:00+00:00',
-                '2026-10-19T12:00:00+00:00', 'sensor-am2302', ?, ?, ?, 'valid', NULL)
+        VALUES ('8a1f3e2c-0000-4000-8000-000000000001', ?, ?,
+                'sensor-am2302', ?, ?, ?, 'valid', NULL)
         """,
-        (TEMPERATURE.property_id, value, TEMPERATURE.si_unit),
+        (observed_at, observed_at, TEMPERATURE.property_id, value, TEMPERATURE.si_unit),
     )
     connection.commit()
 
@@ -69,7 +75,7 @@ class WebApiTests(unittest.TestCase):
 
     def test_sensor_without_recent_readings_is_marked_stale(self) -> None:
         connection = create_database(self.database_path)
-        insert_reading(connection, 294.65)
+        insert_reading(connection, 294.65, timedelta(minutes=6))
         connection.close()
 
         dashboard = self.client.get("/")
@@ -107,6 +113,81 @@ class WebApiTests(unittest.TestCase):
 
         self.assertEqual(self.client.post("/api/readings", json={}).status_code, 405)
         self.assertEqual(self.client.post("/api/sensors", json={}).status_code, 404)
+        self.assertEqual(self.client.post("/health").status_code, 405)
+
+    def test_health_page_shows_sensor_location_device_and_systemd_status(self) -> None:
+        connection = create_database(self.database_path)
+        connection.execute(
+            "INSERT INTO devices (device_id, source, enabled, last_seen_at) "
+            "VALUES ('node-01', 'remote', 1, '2026-10-20T07:00:00+00:00')"
+        )
+        connection.execute(
+            """
+            INSERT INTO sensors
+                (sensor_id, sensor_type, source, device_id, device_sensor_key, location_id)
+            VALUES ('sensor-remote', 'temperature_humidity', 'remote', 'node-01', 'th-01', 'greenhouse')
+            """
+        )
+        connection.execute(
+            "INSERT INTO sensors (sensor_id, sensor_type) "
+            "VALUES ('sensor-local-no-data', 'temperature_humidity')"
+        )
+        connection.execute(
+            "INSERT INTO devices (device_id, source, enabled) VALUES ('node-disabled', 'remote', 0)"
+        )
+        connection.execute(
+            """
+            INSERT INTO sensors
+                (sensor_id, sensor_type, source, device_id, device_sensor_key, location_id)
+            VALUES ('sensor-disabled', 'temperature_humidity', 'remote', 'node-disabled', 'th-02', 'shed')
+            """
+        )
+        current = datetime.now(timezone.utc)
+        reporting_at = current.isoformat()
+        stale_at = (current - timedelta(minutes=6)).isoformat()
+        for sensor_id, observed_at in (
+            ("sensor-reporting", reporting_at),
+            ("sensor-stale", stale_at),
+        ):
+            connection.execute(
+                "INSERT INTO sensors (sensor_id, sensor_type) VALUES (?, 'temperature_humidity')",
+                (sensor_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO measurements
+                    (id, created_at, observed_at, sensor_id, property_id, value, unit, quality, uncertainty)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'valid', NULL)
+                """,
+                (
+                    str(uuid4()),
+                    observed_at,
+                    observed_at,
+                    sensor_id,
+                    TEMPERATURE.property_id,
+                    294.65,
+                    TEMPERATURE.si_unit,
+                ),
+            )
+        connection.commit()
+        connection.close()
+
+        response = self.client.get("/health")
+        dashboard = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Read-only system health", response.data)
+        self.assertIn(b"greenhouse", response.data)
+        self.assertIn(b"node-01", response.data)
+        self.assertIn(b"sensor-local-no-data", response.data)
+        self.assertIn(b"Reporting", response.data)
+        self.assertIn(b"No data", response.data)
+        self.assertIn(b"Stale", response.data)
+        self.assertIn(b"Disabled", response.data)
+        self.assertIn(b"Services and timers", response.data)
+        self.assertIn(b"weather-acquisition.service", response.data)
+        self.assertIn(b"greenhouse", dashboard.data)
+        self.assertIn(b"node-01", dashboard.data)
 
     def test_unknown_sensor_series_returns_not_found(self) -> None:
         create_database(self.database_path).close()

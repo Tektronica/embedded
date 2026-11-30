@@ -282,7 +282,7 @@ class SensorLayoutTests(DashboardTestCase):
         entry = next(item for item in view.entries if item.sensor_id == "empty-uv")
         self.assertIsNone(entry.value)
         self.assertIn("No data", page)
-        self.assertIn("(empty-uv) - no data", page)
+        self.assertIn("(unassigned · local · empty-uv) - no data", page)
 
     def test_property_tabs_mark_the_selected_one(self) -> None:
         self.add_am2302()

@@ -9,6 +9,7 @@ from weather_station.notifications.alarm_rules import AlarmRule
 from weather_station.notifications.alarm_state import AlarmState, AlarmStateStore
 from weather_station.notifications.contracts import Notification
 from weather_station.notifications.settings import AlarmSettings
+from weather_station.shared.contracts import RegisteredSensor
 from weather_station.shared.measurements import Measurement, StoredMeasurement
 from weather_station.shared.registry import TEMPERATURE
 from weather_station.shared.units import CELSIUS, FAHRENHEIT
@@ -33,12 +34,17 @@ def temperature(celsius: float, observed_at: datetime, sensor_id: str = "sensor-
 
 
 class ReaderFake:
-    def __init__(self, latest: list[StoredMeasurement]) -> None:
+    def __init__(
+        self,
+        latest: list[StoredMeasurement],
+        registered_sensors: list[RegisteredSensor] | None = None,
+    ) -> None:
         self._latest = latest
+        self._registered_sensors = registered_sensors or []
         self.reads = 0
 
-    def registered_sensors(self) -> list[tuple[str, str]]:
-        return []
+    def registered_sensors(self) -> list[RegisteredSensor]:
+        return self._registered_sensors
 
     def sensor_type(self, sensor_id: str) -> str | None:
         return None
@@ -169,6 +175,69 @@ class RunAlarmsTests(unittest.TestCase):
         run_alarms(self.settings, ReaderFake([]), self.store, notifier.create, NOW)
 
         self.assertEqual(notifier.sent[0].body, "sensor-am2302 stale: no readings yet\n")
+
+    def test_unruled_registered_sensor_is_monitored_for_stale_status(self) -> None:
+        self.settings = AlarmSettings(
+            self.settings.database_path, self.settings.state_path, STALE_AFTER, [], CELSIUS
+        )
+        notifier = NotifierFake()
+        sensor = RegisteredSensor(
+            "sensor-remote",
+            "temperature_humidity",
+            "remote",
+            "node-01",
+            "greenhouse",
+            True,
+            None,
+        )
+
+        run_alarms(self.settings, ReaderFake([], [sensor]), self.store, notifier.create, NOW)
+
+        self.assertEqual(
+            notifier.sent[0].body,
+            "Temperature and humidity at greenhouse [sensor-remote] stale: no readings yet\n",
+        )
+
+    def test_unruled_registered_sensor_sends_a_recovery_transition(self) -> None:
+        self.settings = AlarmSettings(
+            self.settings.database_path, self.settings.state_path, STALE_AFTER, [], CELSIUS
+        )
+        notifier = NotifierFake()
+        sensor = RegisteredSensor(
+            "sensor-remote",
+            "temperature_humidity",
+            "remote",
+            "node-01",
+            "greenhouse",
+            True,
+            None,
+        )
+        reader = ReaderFake([], [sensor])
+
+        run_alarms(self.settings, reader, self.store, notifier.create, NOW)
+        reader._latest = [temperature(20, NOW, "sensor-remote")]
+        run_alarms(self.settings, reader, self.store, notifier.create, NOW)
+
+        self.assertEqual(len(notifier.sent), 2)
+        self.assertIn("stale: no readings yet", notifier.sent[0].body)
+        self.assertIn("reporting again", notifier.sent[1].body)
+
+    def test_disabled_registered_sensor_is_not_monitored_or_alerted(self) -> None:
+        notifier = NotifierFake()
+        sensor = RegisteredSensor(
+            "sensor-am2302",
+            "temperature_humidity",
+            "remote",
+            "node-01",
+            "greenhouse",
+            False,
+            None,
+        )
+
+        run_alarms(self.settings, ReaderFake([], [sensor]), self.store, notifier.create, NOW)
+
+        self.assertEqual(notifier.sent, [])
+        self.assertEqual(self.store.load().stale, frozenset())
 
 
 if __name__ == "__main__":

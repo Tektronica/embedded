@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from weather_station.shared.contracts import RegisteredSensor
 from weather_station.shared.db import SCHEMA_VERSION, schema_sql
 from weather_station.shared.db.sqlite_reader import SQLiteMeasurementReader
 from weather_station.shared.errors import (
@@ -42,7 +43,46 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
 
         sensors = SQLiteMeasurementReader(self.path).registered_sensors()
 
-        self.assertEqual(sensors, [("sensor-am2302", "temperature_humidity")])
+        self.assertEqual(
+            sensors,
+            [
+                RegisteredSensor(
+                    sensor_id="sensor-am2302",
+                    sensor_type="temperature_humidity",
+                    source="local",
+                    device_id="local:rpi-station",
+                    location_id="unassigned",
+                    device_enabled=True,
+                    device_last_seen_at=None,
+                )
+            ],
+        )
+
+    def test_reads_device_and_location_health_fields(self) -> None:
+        self._create()
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                """
+                INSERT INTO devices (device_id, source, credential_hash, enabled, last_seen_at)
+                VALUES ('node-01', 'remote', 'hash', 0, '2026-10-20T07:00:00+00:00')
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO sensors
+                    (sensor_id, sensor_type, source, device_id, device_sensor_key, location_id)
+                VALUES ('sensor-remote', 'temperature_humidity', 'remote', 'node-01', 'th-01', 'greenhouse')
+                """
+            )
+
+        sensor = SQLiteMeasurementReader(self.path).registered_sensors()[0]
+
+        self.assertEqual(sensor.sensor_id, "sensor-remote")
+        self.assertEqual(sensor.source, "remote")
+        self.assertEqual(sensor.device_id, "node-01")
+        self.assertEqual(sensor.location_id, "greenhouse")
+        self.assertFalse(sensor.device_enabled)
+        self.assertEqual(sensor.device_last_seen_at, datetime(2026, 10, 20, 7, 0, tzinfo=timezone.utc))
 
     def test_rejects_an_unsupported_schema_version(self) -> None:
         self._create(version=SCHEMA_VERSION + 1)
