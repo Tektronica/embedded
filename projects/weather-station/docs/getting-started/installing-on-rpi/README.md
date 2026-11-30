@@ -48,22 +48,23 @@ From `projects/weather-station/python`, as the user the services run as:
 ./deploy.sh
 ```
 
-`deploy.sh` runs these steps in order:
+`deploy.sh` first checks for a clean checkout and working systemd/sudo access, then pulls with `git pull --ff-only`. It builds new, versioned service environments while the existing services continue running, reusing the exact package versions from the current environments where compatible. It then backs up SQLite, stops the services, switches the stable `.venv-*` links, installs the systemd units, and starts acquisition before the web service.
 
-1. Pulls the current branch with `git pull --ff-only`.
-2. Stops any running weather station units.
-3. Rebuilds `.venv-acquisition`, `.venv-web`, and `.venv-notifications` with `./init.sh services`.
-4. Copies the units from `deploy/` into `/etc/systemd/system/`, with `User` set to the current user and paths set to this checkout.
-5. Installs a 2 minute timeout for `systemd-time-wait-sync.service` and enables it, so the acquisition and boot units wait for the clock to sync before they start.
-6. Enables and starts the acquisition service, then the web service, the digest timer, and the alarm timer. Enables the boot email unit without starting it.
+The script verifies that acquisition and web remain active. If staging or preflight fails, the current services are not stopped; if activation fails, it attempts to restore the previous environments, systemd files and enabled/running states, and database. A copy of the failed-deployment database is retained beside SQLite if rollback needs to restore the pre-deploy copy. Prior environment releases remain under `python/.deploy/releases/`.
+
+The digest and alarm timer enabled/disabled states are preserved; a first install enables them. The boot email unit is enabled without being started. The 2 minute clock-sync timeout is installed for `systemd-time-wait-sync.service`.
 
 The units in `deploy/` use `pi` and `/home/pi/embedded` as placeholders. `deploy.sh` replaces both, so any username and checkout location work.
 
-The services start at boot without a login session.
+The enabled services and timers start at boot without a login session. Acquisition and web use systemd restart-on-failure behavior. A network outage does not reboot the Pi: local acquisition can continue, and remote ESP32 nodes reconnect when the network returns.
 
 ## Update
 
-Run `./deploy.sh` again. The pull stops the deploy before any service is touched if a local edit to a tracked file conflicts with an incoming change. `.env` and `config.json` are ignored by Git and never conflict. Commit or stash the local edit, then rerun.
+Run `./deploy.sh` again. It refuses to pull if the repository has tracked or untracked local changes; `.env` and `config.json` are ignored and remain in place. The database is never cleared by deploy, and remote device credentials and sensor assignments remain in SQLite.
+
+There is a brief acquisition interruption while services switch. Local sampling pauses and remote ESP32 nodes may retry telemetry; deployment does not change their pairing, credentials, or Pi-assigned sensor IDs.
+
+Normal updates constrain packages to the currently installed environment versions and record the resolved versions with each release. To intentionally refresh dependency versions within the package ranges declared by the project, run `./deploy.sh --refresh-dependencies`.
 
 ## Check
 
@@ -72,4 +73,4 @@ systemctl status weather-acquisition.service weather-web.service weather-digest.
 journalctl -u weather-acquisition.service -f
 ```
 
-See [Troubleshooting](../../operations/troubleshooting/README.md) when a service doesn't start.
+The dashboard's **System health** link opens the read-only `/health` page for sensor locations/freshness and systemd status. See [Troubleshooting](../../operations/troubleshooting/README.md) when a service doesn't start, and [Back up and restore](../../operations/backup-and-restore/README.md) for safe database reset instructions.

@@ -2,12 +2,12 @@
 
 Use this guide when the Pi already has `.env`, SQLite data, or systemd services. Don't replace `.env` with the example: it may contain SMTP credentials or the station pairing secret.
 
-## 1. Stop services and back up state
+## 1. Back up state
 
-From the repository root, stop the timer and services before copying the database:
+Back up the database while the services are stopped. Keep a copy off the Pi as well if the history matters:
 
 ```bash
-sudo systemctl stop weather-digest.timer weather-alarm.timer weather-web.service weather-sensors.service
+sudo systemctl stop weather-digest.timer weather-alarm.timer weather-digest.service weather-alarm.service weather-web.service weather-acquisition.service weather-sensors.service
 cd projects/weather-station/python
 cp .env .env.backup
 cp instance/weather.sqlite3 instance/weather.sqlite3.backup
@@ -39,9 +39,9 @@ Run from `projects/weather-station/python`, as the user the services run as:
 ./deploy.sh
 ```
 
-`deploy.sh` disables and removes the old `weather-sensors.service`, then rebuilds `.venv-acquisition`, `.venv-web`, and `.venv-notifications`, installs the renamed units, and starts them, including `weather-alarm.timer`. It leaves the old `.venv-sensors` environment in place for rollback; remove it after verifying the upgrade. It also enables `weather-boot.service` without starting it and installs the clock sync wait. See [Install on Raspberry Pi](../installing-on-rpi/README.md#4-deploy) for the full sequence.
+`deploy.sh` now stages versioned environments before stopping anything. It captures the current installed package versions as constraints, switches the stable `.venv-*` links only after staging succeeds, and automatically attempts rollback if the new services fail to start. Existing SQLite data is backed up during activation and is never cleared on deploy. The old `weather-sensors.service` is removed only after the new services pass their active checks.
 
-`deploy.sh` starts acquisition first, so the writer initializes `schema_version` before the read-only services start.
+The script enables `weather-boot.service` without starting it and installs the clock-sync wait. See [Install on Raspberry Pi](../installing-on-rpi/README.md#4-deploy) for the deployment details and dependency refresh option.
 
 ## Database compatibility
 
@@ -49,4 +49,8 @@ The acquisition writer migrates version 1 and version 2 databases to the current
 
 ## Roll back
 
-Stop the services, restore `.env`, `sensors.toml`, and the SQLite backup. The old service needs `sensors.toml` and the old `.env` keys, so keep both backups and `.venv-sensors` until the upgrade is verified, then restore the previous package environment and unit file. Run `systemctl daemon-reload` before starting the old service.
+When activation fails, `deploy.sh` attempts rollback automatically. It preserves any database created by the failed version as `*.failed-deploy-*` before restoring the pre-deploy database; inspect that copy before retrying if any readings may have arrived during the failed activation. Keep the `.env`, configuration and off-device database backups until the dashboard and digest have been checked.
+
+The release directories under `python/.deploy/releases/` are local and ignored by Git. Do not remove the current release; older releases can be deleted after a later deployment is verified and its rollback window is no longer needed.
+
+To clear readings intentionally, use the [safe reset procedure](../../operations/backup-and-restore/README.md#clear-measurement-history-but-keep-sensor-registrations). Deploy never performs a reset.

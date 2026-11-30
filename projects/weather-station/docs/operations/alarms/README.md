@@ -1,6 +1,6 @@
 # Alarms
 
-`weather-alarm.timer` runs `weather-alarm.service` every minute. Each run reads the latest reading of every sensor named in `alarms`, compares it with the rules in `config.json`, and sends one email when something changed. The timer runs every minute and journald logs each run.
+`weather-alarm.timer` runs `weather-alarm.service` every minute. Each run checks freshness for every enabled registered sensor, compares readings with any rules in `config.json`, and sends one email when something changed.
 
 An alarm checks two things:
 
@@ -45,9 +45,9 @@ With `above` at 35.0 and `hysteresis` at 1.0:
 
 ## Stale sensors
 
-Every sensor named in a rule is also checked for staleness. A sensor is stale when its newest reading is older than `status.stale_after_minutes`, or when the database has no readings for it. The dashboard uses the same setting. A sensor id that the database doesn't know counts as stale.
+Every enabled registered sensor is checked for staleness, even if it has no threshold rule. A sensor is stale when its newest reading is older than `status.stale_after_minutes`, or when the database has no readings for it. Disabled remote devices are excluded; an ID referenced by an alarm rule but not registered still counts as stale. The dashboard uses the same freshness interval.
 
-The email goes out once when the sensor turns stale and once when it reports again. While the sensor is stale, its threshold alarms keep their state and are not checked against old data.
+The email goes out once when a sensor turns stale and once when it reports again. Registered sensor alerts include the configured location and sensor ID. While the sensor is stale, its threshold alarms keep their state and are not checked against old data.
 
 ## Emails
 
@@ -55,7 +55,7 @@ One run sends at most one email. It lists every change found in that run, one li
 
 ```
 sensor-am2302 temperature above 35.0 °C: now 36.2 °C (2026-10-21 14:03 EST)
-sensor-am2302 stale: no reading since 2026-10-21 13:40 EST
+Temperature and humidity at greenhouse [sensor-am2302] stale: no reading since 2026-10-21 13:40 EST
 ```
 
 Alarm and digest emails follow `display.temperature_unit` from `config.json` and ignore the dashboard toggle. With `"fahrenheit"`, the numbers and units in the email are converted. Comparisons against the limits still run in °C, so the email shows the limit converted too:
@@ -66,7 +66,7 @@ sensor-am2302 temperature above 95.0 °F: now 97.2 °F (2026-10-21 14:03 EST)
 
 Emails go to `email.recipients` through the same account as the [digest](../email-digest/README.md). If sending fails, the run logs the error and exits with a failure. It keeps the old state, so the next run finds the same changes and tries again.
 
-A run with nothing to report needs no SMTP settings. `SMTP_USER`, `SMTP_PASSWORD`, `email.smtp_host`, and `email.recipients` are read only when an email must go out. A fresh install with no `alarms` rules runs cleanly every minute.
+A run with nothing to report needs no SMTP settings. `SMTP_USER`, `SMTP_PASSWORD`, `email.smtp_host`, and `email.recipients` are read only when an email must go out. A configured sensor with no readings will create a stale event, even when `alarms` is empty, so configure email or disable the alarm timer if those notifications are not wanted.
 
 ## State
 

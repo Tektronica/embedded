@@ -2,6 +2,10 @@
 
 The web package is read-only. It serves the dashboard and API from the SQLite file written by the acquisition service.
 
+## System health
+
+Open `http://<hostname>.local:5000/health` for a read-only view of registered sensors, location, source, device last-seen time, measurement freshness, and the weather-station systemd services and timers. Configuration and restart actions remain CLI/SSH operations; the page has no database write or service-control endpoints.
+
 ## Run manually
 
 From `projects/weather-station/python`, with `.venv-web` installed:

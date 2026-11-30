@@ -12,9 +12,7 @@ If the log says `The platform library 'gpiod' was not found`, rebuild the acquis
 
 ```bash
 cd projects/weather-station/python
-sudo systemctl stop weather-acquisition.service
-./init.sh services acquisition
-sudo systemctl start weather-acquisition.service
+./deploy.sh
 ```
 
 After changing hardware or `config.json`, restart acquisition:
@@ -44,6 +42,8 @@ sudo journalctl -u weather-web.service -b --no-pager
 ```
 
 The web and notification packages open SQLite read-only and reject missing or unsupported schema versions. The acquisition service must have created the database first; it does not need to be continuously running for the web app to serve existing history.
+
+Open the dashboard's **System health** page at `/health` to see registered sensor locations, data freshness, remote-device last-seen times, and systemd service/timer states. It is read-only; use the documented SSH/CLI procedures to change configuration or restart services.
 
 ## Digest email fails
 
