@@ -1,29 +1,24 @@
 # Set Up Python Environments
 
-Run commands from `projects/weather-station/python`. The packages are installed separately so hardware dependencies stay out of the web and notification environments.
+Run commands from `projects/weather-station/python`. Runtime services share one environment so they use the same installed version of the shared package and deployment needs only one environment per release. The systemd units still run as separate processes; sharing an environment does not share process state.
 
-`init.sh` rebuilds the environments and creates `.env` and `config.json` from their templates when they're missing. It uses `uv` when installed, which honors `.python-version`, and falls back to `python3 -m venv` with Python 3.12 or newer. Each run deletes and recreates the named environments.
+`init.sh` rebuilds `.venv` and creates `.env` and `config.json` from their templates when they're missing. It uses `uv` when installed, which honors `.python-version`, and falls back to `python3 -m venv` with Python 3.12 or newer. Each run replaces `.venv`; use `services` for runtime dependencies or `dev` for editable packages and test tools. The script refuses to replace the deployment-managed `.venv` symlink. On an installed Pi, use `deploy.sh` rather than rebuilding the active environment directly.
 
 ```bash
-./init.sh services                  # .venv-acquisition, .venv-web, .venv-notifications
-./init.sh services web              # one service only
+./init.sh services                  # .venv, all runtime services
 ./init.sh dev                       # .venv, every package editable plus test dependencies
 ```
 
-To set up manually instead:
+For a manual runtime setup instead:
 
 ```bash
-python3 -m venv .venv-acquisition
-python3 -m venv .venv-web
-python3 -m venv .venv-notifications
+python3 -m venv .venv
 
 mkdir -p shared/build acquisition/build web/build notifications/build
-.venv-acquisition/bin/python -m pip install ./shared ./acquisition
-.venv-web/bin/python -m pip install ./shared ./web
-.venv-notifications/bin/python -m pip install ./shared ./notifications
+.venv/bin/python -m pip install ./shared ./acquisition ./web ./notifications
 ```
 
-For development, use one environment with the packages editable and test dependencies installed:
+For development, replace the runtime environment with one environment containing editable packages and test dependencies:
 
 ```bash
 python3 -m venv .venv
@@ -32,7 +27,7 @@ mkdir -p shared/build acquisition/build web/build notifications/build
 python -m pip install -r requirements-dev.txt
 ```
 
-Editable-install metadata is written to each package's ignored `build/` directory, keeping `src/` limited to source files.
+Development packages use editable installs; their metadata is written to each package's ignored `build/` directory, keeping `src/` limited to source files.
 
 Copy the templates only when there isn't already a local file:
 

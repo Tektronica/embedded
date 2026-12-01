@@ -49,7 +49,7 @@ Providers that accept only STARTTLS on port 587 don't work, because the digest u
 Run these from `projects/weather-station/python`. The default check logs in and quits. It sends nothing.
 
 ```bash
-.venv-notifications/bin/python -m weather_station.notifications.smtp_check
+.venv/bin/python -m weather_station.notifications.smtp_check
 ```
 
 Each run ends with one line and exits 0 on success or 1 on failure:
@@ -64,7 +64,7 @@ Each run ends with one line and exits 0 on success or 1 on failure:
 Add `--send` to deliver one test email to every entry in `email.recipients`:
 
 ```bash
-.venv-notifications/bin/python -m weather_station.notifications.smtp_check --send
+.venv/bin/python -m weather_station.notifications.smtp_check --send
 ```
 
 On success the command prints `Sent a test email to <n> recipients`, or `1 recipient` for one address. The subject is `Weather station test email`. The body names the Pi's hostname.

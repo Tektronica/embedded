@@ -1,15 +1,12 @@
 #!/bin/sh
-# Rebuilds the weather station virtual environments. Runs on macOS and Raspberry Pi OS.
+# Rebuilds the weather station virtual environment. Runs on macOS and Raspberry Pi OS.
 set -eu
 
 cd "$(dirname "$0")"
 
-ALL_SERVICES="acquisition web notifications"
-
 usage() {
   echo "Usage: ./init.sh dev" >&2
   echo "       ./init.sh services [--venv-root <directory>] [--constraints-dir <directory>]" >&2
-  echo "                       [acquisition] [web] [notifications]" >&2
   exit 1
 }
 
@@ -24,6 +21,11 @@ else
 fi
 
 create_venv() {
+  if [ -L "$1" ]; then
+    echo "Refusing to replace managed virtual environment symlink: $1" >&2
+    echo "Use deploy.sh to update the Raspberry Pi runtime environment." >&2
+    exit 1
+  fi
   rm -rf "$1"
   if [ "$USE_UV" = 1 ]; then
     uv venv -q "$1"
@@ -62,7 +64,6 @@ init_dev() {
 init_services() {
   install_root=.
   constraints_dir=""
-  services=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --venv-root)
@@ -75,17 +76,12 @@ init_services() {
         constraints_dir=$2
         shift 2
         ;;
-      acquisition|web|notifications)
-        services="$services $1"
-        shift
-        ;;
       *)
-        echo "Unknown service or option: $1" >&2
+        echo "Unknown option: $1" >&2
         usage
         ;;
     esac
   done
-  [ -n "$services" ] || services=" $ALL_SERVICES"
   case "$install_root" in
     /*) ;;
     *) install_root="$(pwd)/$install_root" ;;
@@ -97,23 +93,15 @@ init_services() {
     esac
   fi
   mkdir -p "$install_root"
-  for service in $services; do
-    case " $ALL_SERVICES " in
-      *" $service "*) ;;
-      *) echo "Unknown service: $service" >&2; usage ;;
-    esac
-  done
-  for service in $services; do
-    venv="$install_root/.venv-$service"
-    constraint_file=""
-    if [ -n "$constraints_dir" ] && [ -f "$constraints_dir/.environment-$service.txt" ]; then
-      constraint_file="$constraints_dir/.environment-$service.txt"
-    fi
-    create_venv "$venv"
-    prepare_egg_info_dirs shared "$service"
-    install_into "$venv" "$constraint_file" ./shared "./$service"
-    echo "Built $venv ($("$venv/bin/python" --version))"
-  done
+  venv="$install_root/.venv"
+  constraint_file=""
+  if [ -n "$constraints_dir" ] && [ -s "$constraints_dir/.environment.txt" ]; then
+    constraint_file="$constraints_dir/.environment.txt"
+  fi
+  create_venv "$venv"
+  prepare_egg_info_dirs shared acquisition web notifications
+  install_into "$venv" "$constraint_file" ./shared ./acquisition ./web ./notifications
+  echo "Built $venv ($("$venv/bin/python" --version))"
 }
 
 copy_env_template() {

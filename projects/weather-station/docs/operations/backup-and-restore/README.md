@@ -28,7 +28,7 @@ This removes readings only. Device credentials, sensor IDs, locations, and schem
 2. Make a consistent SQLite backup using the configured database path. The file is created beside the database with a UTC timestamp:
 
    ```bash
-   .venv-acquisition/bin/python - <<'PY'
+   .venv/bin/python - <<'PY'
    import sqlite3
    from datetime import datetime, timezone
    from weather_station.shared.settings import database_path
@@ -49,7 +49,7 @@ This removes readings only. Device credentials, sensor IDs, locations, and schem
 3. Delete measurement rows and reset alarm transition state:
 
    ```bash
-   .venv-acquisition/bin/python - <<'PY'
+   .venv/bin/python - <<'PY'
    import sqlite3
    from weather_station.shared.settings import database_path
 
@@ -80,7 +80,7 @@ Use this only when intentionally starting over. It keeps the database schema and
 Stop the same timers and services and make the SQLite backup above first. Then run:
 
 ```bash
-.venv-acquisition/bin/python - <<'PY'
+.venv/bin/python - <<'PY'
 import sqlite3
 from weather_station.shared.settings import database_path
 

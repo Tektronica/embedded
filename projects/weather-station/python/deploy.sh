@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stages new service environments, then switches systemd to them with rollback on failure.
+# Stages a shared runtime environment, then switches systemd to it with rollback on failure.
 set -eu
 
 TIMERS="weather-digest.timer weather-alarm.timer"
@@ -120,10 +120,14 @@ restore_unit_files() {
 
 restore_environment_links() {
   state_dir=$1
-  for service in acquisition web notifications; do
-    stable=".venv-$service"
-    previous="$state_dir/previous-$service"
-    kind_file="$state_dir/environment-$service"
+  for environment in runtime acquisition web notifications; do
+    if [ "$environment" = "runtime" ]; then
+      stable=".venv"
+    else
+      stable=".venv-$environment"
+    fi
+    previous="$state_dir/previous-$environment"
+    kind_file="$state_dir/environment-$environment"
     [ -f "$kind_file" ] || continue
     if [ -L "$stable" ]; then
       rm -f "$stable"
@@ -257,11 +261,19 @@ main() {
   mkdir -p "$release_root"
   if [ "$refresh_dependencies" -eq 0 ]; then
     mkdir -p "$release_root/constraints"
-    for service in acquisition web notifications; do
-      if [ -x ".venv-$service/bin/python" ]; then
-        freeze_environment ".venv-$service" > "$release_root/constraints/.environment-$service.txt"
+    if [ -L ".venv" ] && [ -x ".venv/bin/python" ]; then
+      freeze_environment ".venv" > "$release_root/constraints/.environment.txt"
+    else
+      : > "$release_root/constraints/.environment.txt"
+      for service in acquisition web notifications; do
+        if [ -x ".venv-$service/bin/python" ]; then
+          freeze_environment ".venv-$service" >> "$release_root/constraints/.environment.txt"
+        fi
+      done
+      if [ -s "$release_root/constraints/.environment.txt" ]; then
+        echo "Staging the shared environment using the installed service versions as constraints."
       fi
-    done
+    fi
   fi
 
   if [ "$refresh_dependencies" -eq 1 ]; then
@@ -269,11 +281,9 @@ main() {
   else
     ./init.sh services --venv-root "$release_root" --constraints-dir "$release_root/constraints"
   fi
-  for service in acquisition web notifications; do
-    freeze_environment "$release_root/.venv-$service" > "$release_root/.environment-$service.txt"
-  done
+  freeze_environment "$release_root/.venv" > "$release_root/.environment.txt"
 
-  database_path=$("$release_root/.venv-acquisition/bin/python" -c \
+  database_path=$("$release_root/.venv/bin/python" -c \
     'from pathlib import Path; from weather_station.shared.settings import database_path; print(database_path().resolve())')
   mkdir -p "$rollback_dir"
   capture_unit_state "$rollback_dir"
@@ -312,20 +322,26 @@ main() {
   sudo cp ../deploy/systemd-time-wait-sync.service.d/timeout.conf "$TIME_WAIT_DROPIN_DIR/timeout.conf"
 
   environment_switch_started=1
-  for service in acquisition web notifications; do
-    stable=".venv-$service"
-    previous="$rollback_dir/previous-$service"
+  for environment in runtime acquisition web notifications; do
+    if [ "$environment" = "runtime" ]; then
+      stable=".venv"
+    else
+      stable=".venv-$environment"
+    fi
+    previous="$rollback_dir/previous-$environment"
     if [ -L "$stable" ]; then
-      printf 'symlink\n' > "$rollback_dir/environment-$service"
+      printf 'symlink\n' > "$rollback_dir/environment-$environment"
       readlink "$stable" > "$previous"
       rm -f "$stable"
     elif [ -d "$stable" ]; then
-      printf 'directory\n' > "$rollback_dir/environment-$service"
+      printf 'directory\n' > "$rollback_dir/environment-$environment"
       mv "$stable" "$previous"
     else
-      printf 'absent\n' > "$rollback_dir/environment-$service"
+      printf 'absent\n' > "$rollback_dir/environment-$environment"
     fi
-    ln -s "$release_root/.venv-$service" "$stable"
+    if [ "$environment" = "runtime" ]; then
+      ln -s "$release_root/.venv" "$stable"
+    fi
   done
 
   legacy_load_state=$(systemctl show --property=LoadState --value "$LEGACY_ACQUISITION_UNIT")
@@ -338,7 +354,7 @@ main() {
   sudo systemctl enable --now weather-web.service
   systemctl is-active --quiet weather-acquisition.service
   systemctl is-active --quiet weather-web.service
-  "$release_root/.venv-web/bin/python" - <<'PY'
+  "$release_root/.venv/bin/python" - <<'PY'
 import sys
 import time
 from urllib.error import URLError
@@ -379,7 +395,7 @@ PY
   fi
   deployment_succeeded=1
   echo "Deployed release $release_id"
-  echo "Service environments and resolved dependency snapshots are retained in $release_root"
+  echo "The shared runtime environment and resolved dependency snapshot are retained in $release_root"
   systemctl --no-pager status weather-acquisition.service weather-web.service $TIMERS || true
 }
 

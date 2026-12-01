@@ -39,7 +39,7 @@ Run from `projects/weather-station/python`, as the user the services run as:
 ./deploy.sh
 ```
 
-`deploy.sh` now stages versioned environments before stopping anything. It captures the current installed package versions as constraints, switches the stable `.venv-*` links only after staging succeeds, and automatically attempts rollback if the new services fail to start. Existing SQLite data is backed up during activation and is never cleared on deploy. The old `weather-sensors.service` is removed only after the new services pass their active checks.
+`deploy.sh` stages one versioned environment containing all service packages before stopping anything. During migration from the old three-environment layout, it combines the installed package versions as constraints; if those versions conflict, staging fails while the current services keep running. Retry with `./deploy.sh --refresh-dependencies` to resolve the combined environment from the declared package ranges. After staging succeeds, deployment switches the stable `.venv` link and automatically attempts rollback if the new services fail to start. Existing SQLite data is backed up during activation and is never cleared on deploy. The old `weather-sensors.service` is removed only after the new services pass their active checks.
 
 The script enables `weather-boot.service` without starting it and installs the clock-sync wait. See [Install on Raspberry Pi](../installing-on-rpi/README.md#4-deploy) for the deployment details and dependency refresh option.
 
@@ -69,6 +69,6 @@ The acquisition writer migrates version 1 and version 2 databases to the current
 
 When activation fails, `deploy.sh` attempts rollback automatically. It preserves any database created by the failed version as `*.failed-deploy-*` before restoring the pre-deploy database; inspect that copy before retrying if any readings may have arrived during the failed activation. Keep the `.env`, configuration and off-device database backups until the dashboard and digest have been checked.
 
-The release directories under `python/.deploy/releases/` are local and ignored by Git. Do not remove the current release; older releases can be deleted after a later deployment is verified and its rollback window is no longer needed.
+The release directories under `python/.deploy/releases/` are local and ignored by Git. The active `.venv` symlink points into the current release; do not remove that target. Older release directories can be deleted after a later deployment is verified and their rollback window is no longer needed. Releases created by the previous layout contain three environments, while new releases contain one.
 
 To clear readings intentionally, use the [safe reset procedure](../../operations/backup-and-restore/README.md#clear-measurement-history-but-keep-sensor-registrations). Deploy never performs a reset.

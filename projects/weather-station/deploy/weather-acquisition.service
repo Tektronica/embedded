@@ -6,7 +6,7 @@ After=network.target time-sync.target
 [Service]
 User=pi
 WorkingDirectory=/home/pi/embedded/projects/weather-station/python
-ExecStart=/home/pi/embedded/projects/weather-station/python/.venv-acquisition/bin/python -m weather_station.acquisition
+ExecStart=/home/pi/embedded/projects/weather-station/python/.venv/bin/python -m weather_station.acquisition
 Restart=on-failure
 RestartSec=60
 

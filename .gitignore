@@ -53,8 +53,8 @@ Desktop.ini
 .directory
 
 # Build artifacts
-.venv/
-.venv-*/
+.venv
+.venv-*
 venv/
 env/
 ENV/

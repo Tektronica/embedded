@@ -49,8 +49,8 @@ Store the credential and assigned sensor IDs in ESP32 NVS. Re-enrolling the same
 Set physical locations on the Pi, not in telemetry:
 
 ```bash
-.venv-acquisition/bin/weather-station-devices list
-.venv-acquisition/bin/weather-station-devices set-location <sensor-id> <location-id>
+.venv/bin/weather-station-devices list
+.venv/bin/weather-station-devices set-location <sensor-id> <location-id>
 ```
 
 The same command can assign locations to local Pi sensors. A location starts as `unassigned`.
@@ -114,5 +114,5 @@ The listener defaults to `0.0.0.0:8765`; set `ingestion.host` and `ingestion.por
 The device credential is revocable without deleting measurement history:
 
 ```bash
-.venv-acquisition/bin/weather-station-devices revoke <device-id>
+.venv/bin/weather-station-devices revoke <device-id>
 ```

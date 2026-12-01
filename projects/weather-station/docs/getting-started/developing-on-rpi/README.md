@@ -19,7 +19,7 @@ Use VS Code on another machine with the [Remote - SSH](https://code.visualstudio
 
 2. In VS Code, open the Command Palette and run **Remote-SSH: Connect to Host**. Enter the same `<user>@<hostname>.local`. If asked to select an SSH configuration file, choose `~/.ssh/config`, not the system-wide `/etc/ssh/ssh_config`. Choose Linux if VS Code asks for the platform.
 3. Open the folder `~/embedded/projects/weather-station/python`.
-4. Run **Python: Select Interpreter** and choose the environment for the package being edited, such as `.venv-acquisition/bin/python`.
+4. Run **Python: Select Interpreter** and choose `.venv/bin/python`; the deployed environment includes all runtime packages. Use `./init.sh dev` only in a separate development checkout, not on the live Pi.
 
 To list the Pi by name in VS Code, add a host entry to `~/.ssh/config` on the local machine:
 

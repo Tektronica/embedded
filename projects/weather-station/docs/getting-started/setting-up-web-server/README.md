@@ -8,10 +8,10 @@ Open the dashboard at `http://<hostname>.local:5000` and select **System health*
 
 ## Run manually
 
-From `projects/weather-station/python`, with `.venv-web` installed:
+From `projects/weather-station/python`, with `.venv` installed:
 
 ```bash
-.venv-web/bin/waitress-serve --call --host=0.0.0.0 --port=5000 weather_station.web.app:create_app
+.venv/bin/waitress-serve --call --host=0.0.0.0 --port=5000 weather_station.web.app:create_app
 ```
 
 Open `http://127.0.0.1:5000` on the Pi, or see [Access on the local network](#access-on-the-local-network) for other devices.

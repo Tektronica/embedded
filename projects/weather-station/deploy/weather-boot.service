@@ -9,7 +9,7 @@ StartLimitBurst=20
 Type=oneshot
 User=pi
 WorkingDirectory=/home/pi/embedded/projects/weather-station/python
-ExecStart=/home/pi/embedded/projects/weather-station/python/.venv-notifications/bin/python -m weather_station.notifications.boot
+ExecStart=/home/pi/embedded/projects/weather-station/python/.venv/bin/python -m weather_station.notifications.boot
 Restart=on-failure
 RestartSec=30
 
