@@ -109,7 +109,7 @@ copy_env_template() {
     echo "Kept existing .env"
   else
     cp .env.example .env
-    echo "Created .env from .env.example. Add credentials before starting notifications or pairing ESP32 sensors."
+    echo "Created .env from .env.example. Add credentials before starting notifications or enrolling ESP32 nodes."
   fi
 }
 
@@ -118,7 +118,7 @@ copy_config_template() {
     echo "Kept existing config.json"
   else
     cp config.example.json config.json
-    echo "Created config.json from config.example.json. Configure devices and email recipients before starting the services."
+    echo "Created config.json from config.example.json. Configure local instruments and email recipients before starting the services."
   fi
 }
 

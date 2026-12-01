@@ -2,10 +2,10 @@
   "storage": {
     "database_path": "instance/platform.sqlite3"
   },
-  "sensors": {
-    "interval_seconds": 60,
+  "acquisition": {
+    "poll_interval_seconds": 60,
     "retention_days": 30,
-    "devices": []
+    "local_instruments": []
   },
   "ingestion": {
     "host": "0.0.0.0",
@@ -14,6 +14,7 @@
   "status": {
     "stale_after_minutes": 5
   },
+  "alarms": [],
   "display": {
     "temperature_unit": "celsius"
   },
