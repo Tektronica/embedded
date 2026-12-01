@@ -38,4 +38,4 @@ enrollment and observation API are documented in [Remote ESP32 nodes](docs/hardw
 - [Startup email](docs/operations/startup-email/README.md)
 - [Troubleshoot services and sensors](docs/operations/troubleshooting/README.md)
 
-The default configuration enables no local instruments and contains no application-specific alarms. Configure local instruments explicitly in `config.json`; the AM2302 and ESP32 node are examples, not platform requirements. The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf).
+The configuration example includes one local AM2302 instrument and a temperature alarm; edit or remove them to match the attached hardware and alert thresholds. The AM2302 and ESP32 node are examples, not platform requirements. The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf).

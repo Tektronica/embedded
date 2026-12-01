@@ -1,4 +1,6 @@
+import json
 import unittest
+from pathlib import Path
 from typing import Any
 
 from data_acquisition.notifications.alarm_rules import AlarmRule, read_alarm_rules
@@ -22,6 +24,15 @@ class AlarmRulesTests(unittest.TestCase):
         self.assertEqual(
             read(RULE),
             [AlarmRule("instrument-am2302", "air-temperature", 35.0, 0.0, 1.0)],
+        )
+
+    def test_example_config_alarm_is_valid(self) -> None:
+        example = Path(__file__).resolve().parents[2] / "config.example.json"
+        document = json.loads(example.read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            read_alarm_rules(document),
+            [AlarmRule("ambient-outdoor-01", "air-temperature", 35.0, 0.0, 1.0)],
         )
 
     def test_missing_section_means_no_rules(self) -> None:

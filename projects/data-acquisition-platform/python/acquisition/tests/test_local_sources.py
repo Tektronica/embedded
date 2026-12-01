@@ -354,7 +354,19 @@ class AcquisitionSettingsTests(unittest.TestCase):
         example = Path(__file__).resolve().parents[2] / "config.example.json"
         settings = AcquisitionSettings.from_config(example)
 
-        self.assertEqual(settings.local_instruments, [])
+        self.assertEqual(
+            settings.local_instruments,
+            [
+                LocalInstrumentConfig(
+                    "ambient-outdoor-01",
+                    "temperature_humidity",
+                    "am2302",
+                    {"gpio": 4},
+                    "outdoor",
+                    "Outdoor ambient",
+                )
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -38,9 +38,9 @@ cp -n config.example.json config.json
 
 `.env` holds SMTP credentials and, while enrolling ESP32 nodes, the station-level `ACQUISITION_PAIRING_TOKEN`. Dashboard access requires all three of `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET`; without them, dashboard and API routes return 503. The app accepts the username and password you choose, including weak values such as `admin`/`admin`, so choose unique credentials. The session secret must contain at least 32 characters. `WEB_COOKIE_SECURE=true` is only appropriate when HTTPS terminates in front of the web app. Acquisition stores hashes of remote-node credentials in SQLite; no node credentials belong in `.env`. Edit the file in a local editor and keep all credentials out of `config.json` and source control. `python-dotenv` loads `.env` from the service working directory; `.env.local` is not loaded automatically. See [the existing-installation upgrade guide](../upgrading-existing-installation/README.md) before replacing or modifying a populated `.env`.
 
-`config.json` holds everything else. It is read from the working directory and ignored by Git:
+`config.json` holds everything else. It is read from the working directory and ignored by Git. The supplied `config.example.json` is a complete example: it configures one local AM2302 instrument, its display name/location, and a Celsius temperature alarm. Replace or remove those example values if they don't match your hardware or alarm preferences.
 
-| Key | Read by | Default |
+| Key | Read by | Default if omitted |
 | --- | --- | --- |
 | `storage.database_path` | all three services | `instance/platform.sqlite3` |
 | `acquisition.poll_interval_seconds` | acquisition | 60 |

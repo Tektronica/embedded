@@ -1,6 +1,6 @@
 # Configure Local Instruments
 
-`python/config.json` lists instruments physically connected to the Raspberry Pi under `acquisition.local_instruments`. Each entry has a stable `instrument_id`, the instrument's domain `instrument_type`, a local hardware `adapter`, and optional adapter-specific options. Remote ESP32 instruments are enrolled by their node and are not listed here. `init.sh` copies `config.example.json` when `config.json` is missing; the local config is ignored by Git.
+`python/config.json` lists instruments physically connected to the Raspberry Pi under `acquisition.local_instruments`. Each entry has a stable `instrument_id`, the instrument's domain `instrument_type`, a local hardware `adapter`, and optional adapter-specific options. Remote ESP32 instruments are enrolled by their node and are not listed here. `init.sh` copies `config.example.json` when `config.json` is missing; it includes an AM2302 and temperature-alarm example to edit or remove for your setup. The local config is ignored by Git.
 
 ```json
 {
