@@ -3,7 +3,7 @@
 Stop the acquisition writer before copying the SQLite file so the backup is consistent. From the repository root:
 
 ```bash
-sudo systemctl stop weather-digest.timer weather-alarm.timer weather-digest.service weather-alarm.service weather-web.service weather-acquisition.service
+sudo systemctl stop data-acquisition-digest.timer data-acquisition-alarm.timer data-acquisition-digest.service data-acquisition-alarm.service data-acquisition-web.service data-acquisition.service
 cd projects/data-acquisition-platform/python
 cp .env .env.backup
 cp config.json config.json.backup
@@ -12,16 +12,16 @@ cp instance/weather.sqlite3 instance/weather.sqlite3.backup
 
 The `cp` line assumes the default database location; for a custom `storage.database_path`, back up that configured file instead. Copy the backups off the Pi. `.env` contains credentials, so store it privately and never commit it. The SQLite database can contain months of readings.
 
-To restore, stop acquisition, web, and the notification timers, copy the saved files back to their original locations, and start `weather-acquisition.service` before `weather-web.service`, `weather-digest.timer`, and `weather-alarm.timer`.
+To restore, stop acquisition, web, and the notification timers, copy the saved files back to their original locations, and start `data-acquisition.service` before `data-acquisition-web.service`, `data-acquisition-digest.timer`, and `data-acquisition-alarm.timer`.
 
-## Clear measurement history but keep sensor registrations
+## Clear observations but keep registrations
 
-This removes readings only. Device credentials, sensor IDs, locations, and schema version remain in place, so paired ESP32 devices do not need to be paired again.
+This removes observation records only. Event and artifact records, stream definitions, node credentials, device IDs, and locations remain in place.
 
 1. SSH into the Pi and stop every database reader and writer:
 
    ```bash
-   sudo systemctl stop weather-digest.timer weather-alarm.timer weather-digest.service weather-alarm.service weather-web.service weather-acquisition.service
+   sudo systemctl stop data-acquisition-digest.timer data-acquisition-alarm.timer data-acquisition-digest.service data-acquisition-alarm.service data-acquisition-web.service data-acquisition.service
    cd ~/embedded/projects/data-acquisition-platform/python
    ```
 
@@ -46,7 +46,7 @@ This removes readings only. Device credentials, sensor IDs, locations, and schem
    PY
    ```
 
-3. Delete measurement rows and reset alarm transition state:
+3. Delete observations and reset alarm transition state:
 
    ```bash
    .venv/bin/python - <<'PY'
@@ -55,27 +55,27 @@ This removes readings only. Device credentials, sensor IDs, locations, and schem
 
    path = database_path().resolve()
    with sqlite3.connect(path) as connection:
-       connection.execute("DELETE FROM measurements")
+       connection.execute("DELETE FROM observations")
        connection.commit()
        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
    (path.parent / "alarm-state.json").unlink(missing_ok=True)
-   print(f"Cleared readings in {path}; device and sensor registrations were kept.")
+   print(f"Cleared observations in {path}; events, artifacts, and registrations were kept.")
    PY
    ```
 
 4. Start acquisition first, then the web app and the timers you normally use:
 
    ```bash
-   sudo systemctl start weather-acquisition.service
-   sudo systemctl start weather-web.service
-   sudo systemctl start weather-alarm.timer weather-digest.timer
+   sudo systemctl start data-acquisition.service
+   sudo systemctl start data-acquisition-web.service
+   sudo systemctl start data-acquisition-alarm.timer data-acquisition-digest.timer
    ```
 
 The alarm timer may send a stale alert while sensors begin reporting again. If a timer was intentionally disabled before the reset, leave it disabled rather than starting it here.
 
 ## Reset all readings and remote registrations
 
-Use this only when intentionally starting over. It keeps the database schema and the Raspberry Pi's local device record, but removes every sensor row and every remote device registration. Acquisition re-registers local sensors from `config.json` when it starts; remote ESP32 devices must be paired again.
+Use this only when intentionally starting over. It keeps the schema and the Raspberry Pi node and local devices, but removes all observations, events, artifacts, streams, and remote node/device registrations. Acquisition re-registers local devices from `config.json` when it starts; remote ESP32 nodes must be paired again.
 
 Stop the same timers and services and make the SQLite backup above first. Then run:
 
@@ -87,17 +87,20 @@ from data_acquisition.shared.settings import database_path
 path = database_path().resolve()
 with sqlite3.connect(path) as connection:
     connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("DELETE FROM measurements")
-    connection.execute("DELETE FROM sensors")
-    connection.execute("DELETE FROM devices WHERE device_id <> 'local:rpi-station'")
+    connection.execute("DELETE FROM observations")
+    connection.execute("DELETE FROM events")
+    connection.execute("DELETE FROM artifacts")
+    connection.execute("DELETE FROM streams")
+    connection.execute("DELETE FROM devices WHERE node_id <> 'local:rpi-station'")
+    connection.execute("DELETE FROM nodes WHERE node_id <> 'local:rpi-station'")
     connection.commit()
     connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 (path.parent / "alarm-state.json").unlink(missing_ok=True)
-print(f"Reset readings and remote registrations in {path}.")
+print(f"Reset observations and remote registrations in {path}.")
 PY
 ```
 
-Start `weather-acquisition.service` first and verify it succeeds before starting `weather-web.service`. Re-pair each ESP32 through the documented pairing flow; its stored device credential and Pi-assigned sensor IDs no longer match a registered device.
+Start `data-acquisition.service` first and verify it succeeds before starting `data-acquisition-web.service`. Re-pair each ESP32 through the documented pairing flow; its credential and device registrations no longer exist.
 
 ## Deployment does not reset data
 

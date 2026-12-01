@@ -1,6 +1,6 @@
 # Alarms
 
-`weather-alarm.timer` runs `weather-alarm.service` every minute. Each run checks freshness for every enabled registered sensor, compares readings with any rules in `config.json`, and sends one email when something changed.
+`data-acquisition-alarm.timer` runs `data-acquisition-alarm.service` every minute. Each run checks freshness for every enabled registered sensor, compares readings with any rules in `config.json`, and sends one email when something changed.
 
 An alarm checks two things:
 
@@ -77,15 +77,15 @@ The alarm state is saved in `alarm-state.json`, in the same folder as the databa
 systemd decides whether alarms run. The notifications package has no on/off setting of its own.
 
 ```bash
-sudo systemctl disable --now weather-alarm.timer
-sudo systemctl enable --now weather-alarm.timer
+sudo systemctl disable --now data-acquisition-alarm.timer
+sudo systemctl enable --now data-acquisition-alarm.timer
 ```
 
-`deploy.sh` keeps the timer in whichever state it finds. A first install turns it on.
+`deploy.sh` enables the timer.
 
 ## Run one check now
 
 ```bash
-sudo systemctl start weather-alarm.service
-sudo journalctl -u weather-alarm.service -n 20 --no-pager
+sudo systemctl start data-acquisition-alarm.service
+sudo journalctl -u data-acquisition-alarm.service -n 20 --no-pager
 ```

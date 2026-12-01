@@ -1,6 +1,6 @@
 # Email Digest
 
-`weather-digest.timer` runs `weather-digest.service` every day at 07:00. The service sends one email, then exits. For each enabled sensor it lists the latest reading, the 24-hour minimum and maximum, the change since the same time yesterday, and 7-day daily minimums and maximums. Sensor headings include their registered location and ID; disabled remote devices are omitted. It reads `email` settings from `config.json` and `SMTP_USER` and `SMTP_PASSWORD` from `.env`, both in `projects/data-acquisition-platform/python`.
+`data-acquisition-digest.timer` runs `data-acquisition-digest.service` every day at 07:00. The service sends one email, then exits. For each enabled sensor it lists the latest reading, the 24-hour minimum and maximum, the change since the same time yesterday, and 7-day daily minimums and maximums. Sensor headings include their registered location and ID; disabled remote devices are omitted. It reads `email` settings from `config.json` and `SMTP_USER` and `SMTP_PASSWORD` from `.env`, both in `projects/data-acquisition-platform/python`.
 
 Temperature readings use `display.temperature_unit` as the primary unit. When the setting is Celsius, the digest also shows Fahrenheit in parentheses; when it is Fahrenheit, it also shows Celsius. Other properties keep their normal units and do not show an alternate scale.
 
@@ -74,17 +74,17 @@ On success the command prints `Sent a test email to <n> recipients`, or `1 recip
 systemd decides whether the digest runs. The notifications package has no on/off setting of its own.
 
 ```bash
-sudo systemctl disable --now weather-digest.timer
-sudo systemctl enable --now weather-digest.timer
+sudo systemctl disable --now data-acquisition-digest.timer
+sudo systemctl enable --now data-acquisition-digest.timer
 ```
 
-`deploy.sh` keeps the timer in whichever state it finds. A first install turns it on.
+`deploy.sh` enables the timer.
 
 ## Send one now
 
 ```bash
-sudo systemctl start weather-digest.service
-sudo journalctl -u weather-digest.service -n 20 --no-pager
+sudo systemctl start data-acquisition-digest.service
+sudo journalctl -u data-acquisition-digest.service -n 20 --no-pager
 ```
 
 ## Without SMTP settings

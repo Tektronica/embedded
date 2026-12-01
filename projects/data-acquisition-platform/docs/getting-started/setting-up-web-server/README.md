@@ -1,10 +1,16 @@
 # Set Up Web Server
 
-The web package is read-only. It serves the dashboard and API from the SQLite file written by the acquisition service.
+The web package reads observations and records from the acquisition database. Optional dashboard editing is limited to node/device display names and locations, protected by operator-password login and CSRF tokens; observations remain acquisition-owned.
 
-## System health
+## Dashboard configuration
 
-Open the dashboard at `http://<hostname>.local:5000` and select **System health** in the primary navigation. The page shows registered sensors, location, source, device last-seen time, measurement freshness, and the weather-station systemd services and timers. Configuration and restart actions remain CLI/SSH operations; the page has no database write or service-control endpoints.
+Set both `WEB_ADMIN_PASSWORD` and `WEB_SESSION_SECRET` in `.env` to enable editing. The overview then allows an operator to change a node or device display name and location. Clearing the name restores the immutable system ID as the visible fallback; clearing the location restores `unassigned`. Without these credentials, the dashboard remains read-only and the login route is unavailable.
+
+The dashboard uses HTTP by default. Keep it on a trusted local network and never forward port 5000 to the internet. Passwords and session cookies are not encrypted over HTTP. For remote access, place the app behind an HTTPS reverse proxy and set `WEB_COOKIE_SECURE=true`; do not expose the Waitress port directly.
+
+## Operations
+
+Open the dashboard at `http://<hostname>.local:5000` and select **Operations** in the primary navigation. The page shows nodes, devices, observation freshness, and systemd services and timers. Configuration and restart actions remain CLI/SSH operations; the page has no database write or service-control endpoints.
 
 ## Run manually
 
@@ -18,12 +24,12 @@ Open `http://127.0.0.1:5000` on the Pi, or see [Access on the local network](#ac
 
 ## Install as a service
 
-`deploy.sh` installs this unit with the others. See [Install on Raspberry Pi](../installing-on-rpi/README.md). To install it alone, copy `deploy/weather-web.service` to `/etc/systemd/system/`, update `User`, `WorkingDirectory`, and `ExecStart` if the checkout isn't at `/home/pi/embedded`, then reload and start it:
+`deploy.sh` installs this unit with the others. See [Install on Raspberry Pi](../installing-on-rpi/README.md). To install it alone, copy `deploy/data-acquisition-web.service` to `/etc/systemd/system/`, update `User`, `WorkingDirectory`, and `ExecStart` if the checkout isn't at `/home/pi/embedded`, then reload and start it:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now weather-web.service
-sudo systemctl status weather-web.service
+sudo systemctl enable --now data-acquisition-web.service
+sudo systemctl status data-acquisition-web.service
 ```
 
 The acquisition service should be started first on a new installation so it can create the database. After that, the web service can run independently of acquisition; it continues to serve stored history while acquisition is stopped. It returns a structured 503 if the database doesn't exist or has an unsupported schema version. See [Troubleshooting](../../operations/troubleshooting/README.md).
@@ -47,4 +53,4 @@ http://<hostname>.local:5000
 
 Some Android browsers don't resolve `.local` names. Use the Pi's IP address instead, which `hostname -I` prints on the Pi. Reserve that address for the Pi in the router's DHCP settings so the URL doesn't change.
 
-The dashboard has no login, so every device on the network can read it. Away from the local network, rely on the [email digest](../../operations/email-digest/README.md). Never forward port 5000 on the router: that publishes the dashboard to the internet without authentication or TLS.
+Dashboard reading remains available on the local network without login; metadata editing requires the optional operator login described above. Away from the local network, rely on the [email digest](../../operations/email-digest/README.md). Never forward port 5000 on the router: that publishes the dashboard without transport encryption.

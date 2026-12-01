@@ -36,7 +36,7 @@ cp -n .env.example .env
 cp -n config.example.json config.json
 ```
 
-`.env` holds SMTP credentials and, while pairing ESP32 devices, the station-level `WEATHER_SENSOR_PAIRING_TOKEN`. The Pi stores individual device credential hashes in SQLite; no per-device IDs or tokens belong in `.env`. Edit the file in a local editor and keep all credentials out of `config.json` and source control. `python-dotenv` loads `.env` from the service working directory; `.env.local` is not loaded automatically. See [the existing-installation upgrade guide](../upgrading-existing-installation/README.md) before replacing or modifying a populated `.env`.
+`.env` holds SMTP credentials and, while pairing ESP32 devices, the station-level `WEATHER_SENSOR_PAIRING_TOKEN`. Optional dashboard editing uses both `WEB_ADMIN_PASSWORD` and `WEB_SESSION_SECRET`; the app refuses to start if only one is set. Use a unique password of at least 16 characters and a random session secret of at least 32 characters. `WEB_COOKIE_SECURE=true` is only appropriate when HTTPS terminates in front of the web app. The Pi stores individual device credential hashes in SQLite; no per-device IDs or tokens belong in `.env`. Edit the file in a local editor and keep all credentials out of `config.json` and source control. `python-dotenv` loads `.env` from the service working directory; `.env.local` is not loaded automatically. See [the existing-installation upgrade guide](../upgrading-existing-installation/README.md) before replacing or modifying a populated `.env`.
 
 `config.json` holds everything else. It is read from the working directory and ignored by Git:
 

@@ -1,6 +1,6 @@
 # Startup email
 
-`weather-boot.service` sends one email, "Data acquisition platform started", each time the Pi boots. It reports when the hub started and how long it was offline.
+`data-acquisition-boot.service` sends one email, "Data acquisition platform started", each time the Pi boots. It reports when the hub started and how long it was offline.
 
 ## What it sends
 
@@ -25,7 +25,7 @@ The start time is the current time minus the system uptime from `/proc/uptime`. 
 ## Limits
 
 - The Pi has no real-time clock. After a power outage the clock starts from the last saved time until NTP syncs.
-- `weather-acquisition.service` and `weather-boot.service` wait for `time-sync.target`. `systemd-time-wait-sync.service` holds that target until the clock syncs.
+- `data-acquisition.service` and `data-acquisition-boot.service` wait for `time-sync.target`. `systemd-time-wait-sync.service` holds that target until the clock syncs.
 - The wait is capped at 2 minutes. A Pi with no network starts collecting after that, with an unsynced clock.
 - An offline boot can still stamp readings and the start time with wrong times until the clock syncs. An RTC module removes the problem.
 - The gap is only as correct as the clock at the time the email is built.
@@ -35,7 +35,7 @@ The start time is the current time minus the system uptime from `/proc/uptime`. 
 If sending fails, the run logs the error and exits with a failure. systemd retries every 30 seconds for about 10 minutes (20 starts in 15 minutes). After that the unit stays `failed` until the next boot.
 
 ```bash
-sudo journalctl -u weather-boot.service -b --no-pager
+sudo journalctl -u data-acquisition-boot.service -b --no-pager
 ```
 
 ## Turn it off or on
@@ -43,16 +43,16 @@ sudo journalctl -u weather-boot.service -b --no-pager
 systemd decides whether the email sends. The notifications package has no on/off setting of its own.
 
 ```bash
-sudo systemctl disable weather-boot.service
-sudo systemctl enable weather-boot.service
+sudo systemctl disable data-acquisition-boot.service
+sudo systemctl enable data-acquisition-boot.service
 ```
 
-`deploy.sh` keeps the unit in whichever state it finds. A first install turns it on.
+`deploy.sh` enables the unit.
 
 ## Send one now
 
 ```bash
-sudo systemctl start weather-boot.service
+sudo systemctl start data-acquisition-boot.service
 ```
 
 The email reports the real start time of the current boot.

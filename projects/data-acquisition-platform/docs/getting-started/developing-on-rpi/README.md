@@ -24,7 +24,7 @@ Use VS Code on another machine with the [Remote - SSH](https://code.visualstudio
 To list the Pi by name in VS Code, add a host entry to `~/.ssh/config` on the local machine:
 
 ```
-Host weather-station
+Host data-acquisition
   HostName <hostname>.local
   User <user>
   IdentityFile ~/.ssh/<key>
@@ -32,7 +32,7 @@ Host weather-station
   AddressFamily inet
 ```
 
-Then connect to `weather-station`.
+Then connect to `data-acquisition`.
 
 ## Troubleshooting
 
