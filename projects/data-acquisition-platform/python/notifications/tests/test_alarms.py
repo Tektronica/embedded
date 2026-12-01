@@ -7,16 +7,16 @@ from data_acquisition.notifications.alarms import (
     AlarmReading,
     FreshnessEvent,
     FreshnessEventKind,
-    SensorSnapshot,
+    InstrumentSnapshot,
     ThresholdEvent,
     ThresholdEventKind,
     evaluate_alarms,
     format_notification,
 )
-from data_acquisition.shared.registry import TEMPERATURE
+from data_acquisition.shared.records import StreamDefinition
+from data_acquisition.shared.units import TEMPERATURE_QUANTITY_KIND
 from data_acquisition.shared.units import CELSIUS, FAHRENHEIT
 
-KELVIN_AT_0_C = 273.15
 ZONE = timezone(timedelta(hours=-5), "EST")
 NOW = datetime(2026, 10, 21, 14, 5, tzinfo=ZONE)
 STALE_AFTER = timedelta(minutes=5)
@@ -25,14 +25,29 @@ ABOVE_ONLY = AlarmRule("sensor-am2302", "air-temperature", above=35.0, below=Non
 BELOW_ONLY = AlarmRule("sensor-am2302", "air-temperature", above=None, below=0.0, hysteresis=1.0)
 
 
+TEMPERATURE = StreamDefinition(
+    instrument_id="sensor-am2302",
+    stream_key="air-temperature",
+    value_type="number",
+    unit="http://qudt.org/vocab/unit/K",
+    metadata={
+        "label": "Temperature",
+        "quantity_kind_uri": TEMPERATURE_QUANTITY_KIND,
+        "display_unit": "°C",
+        "display_scale": 1.0,
+        "display_offset": -273.15,
+    },
+)
+
+
 def celsius_reading(value: float, observed_at: datetime) -> AlarmReading:
-    return AlarmReading(TEMPERATURE, value, value + KELVIN_AT_0_C, observed_at)
+    return AlarmReading(TEMPERATURE, value, observed_at)
 
 
-def snapshot(value: float, age: timedelta = timedelta(0)) -> dict[str, SensorSnapshot]:
+def snapshot(value: float, age: timedelta = timedelta(0)) -> dict[str, InstrumentSnapshot]:
     observed_at = NOW - age
     reading = celsius_reading(value, observed_at)
-    return {"sensor-am2302": SensorSnapshot(observed_at, {"air-temperature": reading})}
+    return {"sensor-am2302": InstrumentSnapshot(observed_at, {"air-temperature": reading})}
 
 
 def state(*sides: str, stale: bool = False) -> AlarmState:
@@ -182,7 +197,8 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(notification.subject, "Data acquisition platform alarm")
         self.assertEqual(
             notification.body,
-            "sensor-am2302 temperature above 35.0 °C: now 36.2 °C (2026-10-21 14:05 EST)\n",
+            "sensor-am2302 temperature above 35.0 °C (95.0 °F): "
+            "now 36.2 °C (97.2 °F) (2026-10-21 14:05 EST)\n",
         )
 
     def test_fahrenheit_prints_limit_and_value_converted_from_si(self) -> None:
@@ -192,7 +208,8 @@ class FormatTests(unittest.TestCase):
 
         self.assertEqual(
             notification.body,
-            "sensor-am2302 temperature above 95.0 °F: now 97.2 °F (2026-10-21 14:05 EST)\n",
+            "sensor-am2302 temperature above 95.0 °F (35.0 °C): "
+            "now 97.2 °F (36.2 °C) (2026-10-21 14:05 EST)\n",
         )
 
     def test_every_event_kind_has_a_line(self) -> None:
@@ -213,12 +230,15 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(
             notification.body.splitlines(),
             [
-                "sensor-am2302 temperature back below 34.0 °C: now 33.8 °C (2026-10-21 14:05 EST)",
-                "sensor-am2302 temperature below 0.0 °C: now -1.5 °C (2026-10-21 14:05 EST)",
-                "sensor-am2302 temperature back above 1.0 °C: now 1.5 °C (2026-10-21 14:05 EST)",
-                "sensor-am2302 stale: no reading since 2026-10-21 13:40 EST",
-                "sensor-bme280 stale: no readings yet",
-                "sensor-am2302 reporting again: last reading 2026-10-21 14:05 EST",
+                "sensor-am2302 temperature back below 34.0 °C (93.2 °F): "
+                "now 33.8 °C (92.8 °F) (2026-10-21 14:05 EST)",
+                "sensor-am2302 temperature below 0.0 °C (32.0 °F): "
+                "now -1.5 °C (29.3 °F) (2026-10-21 14:05 EST)",
+                "sensor-am2302 temperature back above 1.0 °C (33.8 °F): "
+                "now 1.5 °C (34.7 °F) (2026-10-21 14:05 EST)",
+                "sensor-am2302 stale: no observation since 2026-10-21 13:40 EST",
+                "sensor-bme280 stale: no observations yet",
+                "sensor-am2302 reporting again: last observation 2026-10-21 14:05 EST",
             ],
         )
 

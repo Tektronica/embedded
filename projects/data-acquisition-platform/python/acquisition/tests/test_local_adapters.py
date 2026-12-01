@@ -8,8 +8,8 @@ from data_acquisition.acquisition.sources.local.adapters.analog import AnalogSoi
 from data_acquisition.acquisition.sources.local.adapters.wind_rain import PulseAnemometer, TippingBucketRainGauge
 
 
-def values_by_property(measurements: list[object]) -> dict[str, float]:
-    return {item.property_id.rsplit(":", 1)[-1]: item.value for item in measurements}
+def values_by_stream(observations: list[object]) -> dict[str, float]:
+    return {item.stream_key: item.value for item in observations}
 
 
 class AM2302SensorTests(unittest.TestCase):
@@ -38,15 +38,15 @@ class AM2302SensorTests(unittest.TestCase):
             ),
             patch("data_acquisition.acquisition.sources.local.adapters.am2302.time.sleep") as sleep,
         ):
-            sensor = AM2302Sensor(sensor_id="sensor-am2302", gpio_pin=4)
-            readings = sensor.read()
+            sensor = AM2302Sensor(instrument_id="sensor-am2302", gpio_pin=4)
+            observations = sensor.read()
             sensor.close()
 
         dht_stub.DHT22.assert_called_once_with(board_stub.D4, use_pulseio=False)
         sleep.assert_called_once_with(2)
         device.exit.assert_called_once_with()
-        self.assertEqual(values_by_property(readings)["air-temperature"], 295.65)
-        self.assertEqual(values_by_property(readings)["relative-humidity"], 0.48)
+        self.assertEqual(values_by_stream(observations)["air-temperature"], 295.65)
+        self.assertEqual(values_by_stream(observations)["relative-humidity"], 0.48)
 
 
 class AnalogSensorTests(unittest.TestCase):
@@ -55,8 +55,8 @@ class AnalogSensorTests(unittest.TestCase):
         adc.channel.return_value.voltage = 1.75
         sensor = AnalogWindVane(adc, voltage_to_degrees=lambda voltage: 90.0)
 
-        readings = sensor.read()
-        values = values_by_property(readings)
+        observations = sensor.read()
+        values = values_by_stream(observations)
 
         self.assertAlmostEqual(values["wind-direction"], 1.57079632679)
         self.assertEqual(values["adc-voltage"], 1.75)
@@ -66,9 +66,9 @@ class AnalogSensorTests(unittest.TestCase):
         adc.channel.return_value.voltage = 3.0
         sensor = AnalogSoilMoisture(adc, dry_voltage=2.8, wet_voltage=1.2)
 
-        readings = sensor.read()
+        observations = sensor.read()
 
-        self.assertEqual(values_by_property(readings)["soil-moisture"], 0.0)
+        self.assertEqual(values_by_stream(observations)["soil-moisture"], 0.0)
 
 
 class PulseSensorTests(unittest.TestCase):
@@ -87,8 +87,8 @@ class PulseSensorTests(unittest.TestCase):
             second = sensor.read()
             sensor.close()
 
-        first_values = values_by_property(first)
-        second_values = values_by_property(second)
+        first_values = values_by_stream(first)
+        second_values = values_by_stream(second)
         self.assertEqual(first_values["wind-speed"], 5.0)
         self.assertEqual(first_values["wind-gust"], 5.0)
         self.assertEqual(second_values["wind-speed"], 2.5)
@@ -110,8 +110,8 @@ class PulseSensorTests(unittest.TestCase):
             second = sensor.read()
             sensor.close()
 
-        first_values = values_by_property(first)
-        second_values = values_by_property(second)
+        first_values = values_by_stream(first)
+        second_values = values_by_stream(second)
         self.assertAlmostEqual(first_values["rainfall-accumulation"], 0.0005)
         self.assertAlmostEqual(first_values["rainfall-rate"], 0.0000001388888889)
         self.assertAlmostEqual(second_values["rainfall-accumulation"], 0.00075)

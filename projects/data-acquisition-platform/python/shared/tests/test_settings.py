@@ -63,7 +63,7 @@ class DatabasePathTests(ConfigTestCase):
     def test_defaults_when_the_key_is_absent(self) -> None:
         self.path.write_text("{}")
 
-        self.assertEqual(database_path(self.path), Path("instance/weather.sqlite3"))
+        self.assertEqual(database_path(self.path), Path("instance/platform.sqlite3"))
 
     def test_rejects_a_non_string_path(self) -> None:
         self.path.write_text(json.dumps({"storage": {"database_path": 5}}))

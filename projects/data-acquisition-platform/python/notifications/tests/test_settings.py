@@ -38,7 +38,7 @@ class NotificationSettingsTests(unittest.TestCase):
         self.assertEqual(settings.smtp.recipients, ["a@example.com", "b@example.com"])
         self.assertEqual(settings.smtp.username, "station@example.com")
         self.assertEqual(settings.smtp.password, "app-password")
-        self.assertEqual(settings.database_path, Path("instance/weather.sqlite3"))
+        self.assertEqual(settings.database_path, Path("instance/platform.sqlite3"))
 
     def test_port_defaults_to_465(self) -> None:
         self.assertEqual(self._load(EMAIL).smtp.port, 465)
@@ -96,11 +96,15 @@ class AlarmSettingsTests(unittest.TestCase):
         self.directory.cleanup()
 
     def test_reads_rules_stale_window_and_state_path_without_email_settings(self) -> None:
-        rule = {"sensor": "sensor-am2302", "property": "air-temperature", "above": 35}
+        rule = {
+            "instrument_id": "sensor-am2302",
+            "stream_key": "air-temperature",
+            "above": 35,
+        }
         self.path.write_text(
             json.dumps(
                 {
-                    "storage": {"database_path": "data/weather.sqlite3"},
+                    "storage": {"database_path": "data/platform.sqlite3"},
                     "status": {"stale_after_minutes": 9},
                     "alarms": [rule],
                 }

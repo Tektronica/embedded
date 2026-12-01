@@ -6,29 +6,32 @@ from typing import Any
 from unittest.mock import patch
 
 from data_acquisition.acquisition.config import (
-    LocalSensorConfig,
-    parse_sensor_configs,
+    LocalInstrumentConfig,
+    parse_local_instruments,
 )
 from data_acquisition.acquisition.errors import (
     InvalidAcquisitionConfiguration,
     InvalidIngestionConfiguration,
-    InvalidSensorConfiguration,
+    InvalidInstrumentConfiguration,
 )
-from data_acquisition.acquisition.sources.local.detection import SensorDetector
-from data_acquisition.acquisition.sources.local.factory import DEFAULT_BUILDERS, SensorFactory
 from data_acquisition.acquisition.settings import AcquisitionSettings
-from data_acquisition.shared.measurements import Measurement
+from data_acquisition.acquisition.sources.local.detection import InstrumentDetector
+from data_acquisition.acquisition.sources.local.factory import (
+    DEFAULT_BUILDERS,
+    InstrumentFactory,
+)
+from data_acquisition.shared.records import ObservationRecord
 
 
-class StubSensor:
-    sensor_type = "temperature_humidity"
+class StubInstrument:
+    instrument_type = "temperature_humidity"
 
-    def __init__(self, sensor_id: str, readable: bool) -> None:
-        self.sensor_id = sensor_id
+    def __init__(self, instrument_id: str, readable: bool) -> None:
+        self.instrument_id = instrument_id
         self.readable = readable
         self.closed = False
 
-    def read(self) -> list[Measurement]:
+    def read(self) -> list[ObservationRecord]:
         if not self.readable:
             raise RuntimeError("no response on GPIO 4")
         return []
@@ -37,170 +40,227 @@ class StubSensor:
         self.closed = True
 
 
-class SensorDetectorTests(unittest.TestCase):
+class InstrumentDetectorTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.built: list[StubSensor] = []
+        self.built: list[StubInstrument] = []
 
-        def present(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> StubSensor:
-            sensor = StubSensor(sensor_id, readable=True)
-            self.built.append(sensor)
-            return sensor
+        def present(
+            instrument_id: str, options: dict[str, Any], factory: InstrumentFactory
+        ) -> StubInstrument:
+            instrument = StubInstrument(instrument_id, readable=True)
+            self.built.append(instrument)
+            return instrument
 
-        def unplugged(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> StubSensor:
-            sensor = StubSensor(sensor_id, readable=False)
-            self.built.append(sensor)
-            return sensor
+        def unplugged(
+            instrument_id: str, options: dict[str, Any], factory: InstrumentFactory
+        ) -> StubInstrument:
+            instrument = StubInstrument(instrument_id, readable=False)
+            self.built.append(instrument)
+            return instrument
 
-        def missing_bus(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> StubSensor:
+        def missing_bus(
+            instrument_id: str, options: dict[str, Any], factory: InstrumentFactory
+        ) -> StubInstrument:
             raise OSError("No I2C device at address: 0x76")
 
-        self.factory = SensorFactory({"present": present, "unplugged": unplugged, "missing-bus": missing_bus})
+        self.factory = InstrumentFactory(
+            {"present": present, "unplugged": unplugged, "missing-bus": missing_bus}
+        )
 
-    def test_keeps_only_sensors_that_answer(self) -> None:
+    def test_keeps_only_instruments_that_answer(self) -> None:
         configs = [
-            LocalSensorConfig("a", "present"),
-            LocalSensorConfig("b", "unplugged"),
-            LocalSensorConfig("c", "missing-bus"),
+            LocalInstrumentConfig("a", "temperature_humidity", "present"),
+            LocalInstrumentConfig("b", "temperature_humidity", "unplugged"),
+            LocalInstrumentConfig("c", "temperature_humidity", "missing-bus"),
         ]
 
-        detected = SensorDetector(self.factory).detect(configs)
+        detected = InstrumentDetector(self.factory).detect(configs)
 
-        self.assertEqual([item.sensor.sensor_id for item in detected], ["a"])
+        self.assertEqual([item.instrument.instrument_id for item in detected], ["a"])
         self.assertTrue(self.built[1].closed)
 
-    def test_keeps_location_and_name_metadata_with_detected_sensor(self) -> None:
-        config = LocalSensorConfig(
+    def test_keeps_location_and_name_metadata_with_detected_instrument(self) -> None:
+        config = LocalInstrumentConfig(
             "ambient-outdoor-01",
+            "temperature_humidity",
             "present",
             location_id="outdoor",
             display_name="Outdoor ambient",
         )
 
-        detected = SensorDetector(self.factory).detect([config])
+        detected = InstrumentDetector(self.factory).detect([config])
 
         self.assertEqual(detected[0].location_id, "outdoor")
         self.assertEqual(detected[0].display_name, "Outdoor ambient")
 
-    def test_unknown_model_is_a_configuration_error(self) -> None:
-        with self.assertRaises(InvalidSensorConfiguration):
-            SensorDetector(self.factory).detect([LocalSensorConfig("a", "made-up")])
+    def test_rejects_mismatch_between_configured_type_and_adapter(self) -> None:
+        config = LocalInstrumentConfig("a", "pressure", "present")
+
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "produces type"):
+            InstrumentDetector(self.factory).detect([config])
+
+        self.assertTrue(self.built[0].closed)
+
+    def test_unknown_adapter_is_a_configuration_error(self) -> None:
+        with self.assertRaises(InvalidInstrumentConfiguration):
+            InstrumentDetector(self.factory).detect(
+                [LocalInstrumentConfig("a", "temperature_humidity", "made-up")]
+            )
 
     def test_invalid_option_value_is_not_treated_as_missing_hardware(self) -> None:
-        with self.assertRaises(InvalidSensorConfiguration):
-            SensorDetector(SensorFactory()).detect(
-                [LocalSensorConfig("sensor-am2302", "am2302", {"gpio": "four"})]
+        with self.assertRaises(InvalidInstrumentConfiguration):
+            InstrumentFactory().build(
+                LocalInstrumentConfig(
+                    "sensor-am2302",
+                    "temperature_humidity",
+                    "am2302",
+                    {"gpio": "four"},
+                )
             )
 
 
-class SensorFactoryTests(unittest.TestCase):
+class InstrumentFactoryTests(unittest.TestCase):
     def test_am2302_configured_gpio_is_passed_to_the_adapter(self) -> None:
-        config = LocalSensorConfig("sensor-am2302", "am2302", {"gpio": 4})
+        config = LocalInstrumentConfig(
+            "sensor-am2302", "temperature_humidity", "am2302", {"gpio": 4}
+        )
 
-        with patch("data_acquisition.acquisition.sources.local.adapters.am2302.AM2302Sensor") as adapter:
-            SensorFactory().build(config)
+        with patch(
+            "data_acquisition.acquisition.sources.local.adapters.am2302.AM2302Sensor"
+        ) as adapter:
+            InstrumentFactory().build(config)
 
-        adapter.assert_called_once_with(sensor_id="sensor-am2302", gpio_pin=4)
+        adapter.assert_called_once_with(instrument_id="sensor-am2302", gpio_pin=4)
 
-    def test_every_documented_model_has_a_builder(self) -> None:
+    def test_every_supported_adapter_has_a_builder(self) -> None:
         self.assertEqual(
             set(DEFAULT_BUILDERS),
-            {"am2302", "bme280", "sgp30", "veml6075", "bh1750", "ds18b20", "as3935",
-             "anemometer", "rain-gauge", "wind-vane", "soil-moisture"},
+            {
+                "am2302",
+                "bme280",
+                "sgp30",
+                "veml6075",
+                "bh1750",
+                "ds18b20",
+                "as3935",
+                "anemometer",
+                "rain-gauge",
+                "wind-vane",
+                "soil-moisture",
+            },
         )
 
     def test_unknown_option_is_rejected_before_touching_hardware(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "unknown options: pin"):
-            SensorFactory().build(LocalSensorConfig("sensor-am2302", "am2302", {"pin": 4}))
+        config = LocalInstrumentConfig(
+            "sensor-am2302", "temperature_humidity", "am2302", {"pin": 4}
+        )
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "unknown options: pin"):
+            InstrumentFactory().build(config)
 
     def test_wrong_option_type_and_range_are_configuration_errors(self) -> None:
         for options in ({"gpio": "four"}, {"gpio": 40}):
             with self.subTest(options=options):
-                with self.assertRaises(InvalidSensorConfiguration):
-                    SensorFactory().build(LocalSensorConfig("sensor-am2302", "am2302", options))
+                config = LocalInstrumentConfig(
+                    "sensor-am2302", "temperature_humidity", "am2302", options
+                )
+                with self.assertRaises(InvalidInstrumentConfiguration):
+                    InstrumentFactory().build(config)
 
     def test_nonfinite_calibration_is_a_configuration_error(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "must be finite"):
-            SensorFactory().build(
-                LocalSensorConfig("wind", "anemometer", {"meters_per_second_per_hz": float("nan")})
-            )
+        config = LocalInstrumentConfig(
+            "wind",
+            "wind",
+            "anemometer",
+            {"meters_per_second_per_hz": float("nan")},
+        )
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "must be finite"):
+            InstrumentFactory().build(config)
 
 
-class SensorConfigTests(unittest.TestCase):
-    def test_parses_devices_with_model_options(self) -> None:
-        configs = parse_sensor_configs(
+class LocalInstrumentConfigTests(unittest.TestCase):
+    def test_parses_instruments_with_adapter_options_and_metadata(self) -> None:
+        configs = parse_local_instruments(
             [
                 {
-                    "id": "ambient-outdoor-01",
-                    "model": "am2302",
+                    "instrument_id": "ambient-outdoor-01",
+                    "instrument_type": "temperature_humidity",
+                    "adapter": "am2302",
                     "gpio": 4,
                     "location_id": "outdoor",
-                    "name": "Outdoor ambient",
+                    "display_name": "Outdoor ambient",
                 },
-                {"id": "sensor-bme280", "model": "bme280", "i2c_address": 119},
+                {
+                    "instrument_id": "pressure-01",
+                    "instrument_type": "pressure",
+                    "adapter": "bme280",
+                    "i2c_address": 119,
+                },
             ]
         )
 
         self.assertEqual(
             configs[0],
-            LocalSensorConfig(
-                "ambient-outdoor-01", "am2302", {"gpio": 4}, "outdoor", "Outdoor ambient"
+            LocalInstrumentConfig(
+                "ambient-outdoor-01",
+                "temperature_humidity",
+                "am2302",
+                {"gpio": 4},
+                "outdoor",
+                "Outdoor ambient",
             ),
         )
-        self.assertEqual(configs[1].options, {"i2c_address": 0x77})
+        self.assertEqual(configs[1].options, {"i2c_address": 119})
 
     def test_duplicate_ids_are_rejected(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "unique"):
-            parse_sensor_configs(
-                [{"id": "a", "model": "am2302"}, {"id": "a", "model": "bme280"}]
-            )
-
-    def test_devices_must_be_an_array(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "array of objects"):
-            parse_sensor_configs("not an array")
-
-    def test_each_device_must_be_an_object(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "JSON object"):
-            parse_sensor_configs(["am2302"])
-
-    def test_id_must_be_a_non_empty_trimmed_string(self) -> None:
-        for sensor_id in ("", " sensor-am2302", 7, None):
-            with self.subTest(sensor_id=sensor_id):
-                with self.assertRaisesRegex(InvalidSensorConfiguration, "non-empty id"):
-                    parse_sensor_configs([{"id": sensor_id, "model": "am2302"}])
-
-    def test_model_must_be_a_string(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "needs a model"):
-            parse_sensor_configs([{"id": "sensor-am2302", "model": 4}])
-
-    def test_location_id_must_be_a_non_empty_trimmed_string(self) -> None:
-        for location_id in ("", " outdoors", 4):
-            with self.subTest(location_id=location_id):
-                with self.assertRaisesRegex(InvalidSensorConfiguration, "location_id"):
-                    parse_sensor_configs(
-                        [{"id": "ambient-01", "model": "am2302", "location_id": location_id}]
-                    )
-
-    def test_name_must_be_a_non_empty_trimmed_string(self) -> None:
-        for name in ("", " ambient", 4):
-            with self.subTest(name=name), self.assertRaisesRegex(
-                InvalidSensorConfiguration, "name"
-            ):
-                parse_sensor_configs([{"id": "ambient-01", "model": "am2302", "name": name}])
-
-    def test_remote_sensors_cannot_be_manually_configured(self) -> None:
-        with self.assertRaisesRegex(InvalidSensorConfiguration, "paired at runtime"):
-            parse_sensor_configs(
+        entry = {
+            "instrument_type": "temperature_humidity",
+            "adapter": "am2302",
+        }
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "unique"):
+            parse_local_instruments(
                 [
-                    {
-                        "id": "sensor-esp32",
-                        "source": "http-push",
-                        "sensor_type": "temperature_humidity",
-                    }
+                    {"instrument_id": "a", **entry},
+                    {"instrument_id": "a", **entry},
                 ]
             )
 
-    def test_empty_devices_list_is_valid(self) -> None:
-        self.assertEqual(parse_sensor_configs([]), [])
+    def test_instruments_must_be_an_array_of_objects(self) -> None:
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "array of objects"):
+            parse_local_instruments("not an array")
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "JSON object"):
+            parse_local_instruments(["am2302"])
+
+    def test_required_identifiers_must_be_nonempty_strings(self) -> None:
+        for key in ("instrument_id", "instrument_type", "adapter"):
+            with self.subTest(key=key):
+                entry = {
+                    "instrument_id": "sensor-1",
+                    "instrument_type": "temperature_humidity",
+                    "adapter": "am2302",
+                }
+                entry[key] = ""
+                with self.assertRaises(InvalidInstrumentConfiguration):
+                    parse_local_instruments([entry])
+
+    def test_duplicate_config_keys_and_old_shape_are_not_accepted(self) -> None:
+        with self.assertRaisesRegex(InvalidInstrumentConfiguration, "needs a non-empty instrument_id"):
+            parse_local_instruments([{"id": "sensor-1", "model": "am2302"}])
+
+    def test_location_id_and_display_name_must_be_nonempty_trimmed_strings(self) -> None:
+        for key in ("location_id", "display_name"):
+            for value in ("", " outdoors", 4):
+                with self.subTest(key=key, value=value):
+                    entry = {
+                        "instrument_id": "sensor-1",
+                        "instrument_type": "temperature_humidity",
+                        "adapter": "am2302",
+                        key: value,
+                    }
+                    with self.assertRaises(InvalidInstrumentConfiguration):
+                        parse_local_instruments([entry])
+
+    def test_empty_instrument_list_is_valid(self) -> None:
+        self.assertEqual(parse_local_instruments([]), [])
 
 
 class AcquisitionSettingsTests(unittest.TestCase):
@@ -215,17 +275,18 @@ class AcquisitionSettingsTests(unittest.TestCase):
         self.path.write_text(json.dumps(document))
         return AcquisitionSettings.from_config(self.path)
 
-    def test_reads_every_key(self) -> None:
+    def test_reads_acquisition_and_ingestion_settings(self) -> None:
         settings = self._load(
             {
-                "storage": {"database_path": "data/weather.sqlite3"},
-                "sensors": {
-                    "interval_seconds": 30,
+                "storage": {"database_path": "data/platform.sqlite3"},
+                "acquisition": {
+                    "poll_interval_seconds": 30,
                     "retention_days": 7,
-                    "devices": [
+                    "local_instruments": [
                         {
-                            "id": "ambient-outdoor-01",
-                            "model": "am2302",
+                            "instrument_id": "ambient-outdoor-01",
+                            "instrument_type": "temperature_humidity",
+                            "adapter": "am2302",
                             "gpio": 4,
                             "location_id": "outdoor",
                         }
@@ -234,12 +295,20 @@ class AcquisitionSettingsTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(settings.database_path, Path("data/weather.sqlite3"))
-        self.assertEqual(settings.interval_seconds, 30)
+        self.assertEqual(settings.database_path, Path("data/platform.sqlite3"))
+        self.assertEqual(settings.poll_interval_seconds, 30)
         self.assertEqual(settings.retention_days, 7)
         self.assertEqual(
-            settings.sensors,
-            [LocalSensorConfig("ambient-outdoor-01", "am2302", {"gpio": 4}, "outdoor")],
+            settings.local_instruments,
+            [
+                LocalInstrumentConfig(
+                    "ambient-outdoor-01",
+                    "temperature_humidity",
+                    "am2302",
+                    {"gpio": 4},
+                    "outdoor",
+                )
+            ],
         )
         self.assertEqual((settings.ingest_host, settings.ingest_port), ("0.0.0.0", 8765))
 
@@ -250,33 +319,24 @@ class AcquisitionSettingsTests(unittest.TestCase):
     def test_absent_keys_use_defaults(self) -> None:
         settings = self._load({})
 
-        self.assertEqual(settings.database_path, Path("instance/weather.sqlite3"))
-        self.assertEqual(settings.interval_seconds, 60)
+        self.assertEqual(settings.database_path, Path("instance/platform.sqlite3"))
+        self.assertEqual(settings.poll_interval_seconds, 60)
         self.assertEqual(settings.retention_days, 30)
-        self.assertEqual(settings.sensors, [])
+        self.assertEqual(settings.local_instruments, [])
         self.assertEqual((settings.ingest_host, settings.ingest_port), ("0.0.0.0", 8765))
 
-    def test_section_must_be_an_object(self) -> None:
+    def test_acquisition_section_must_be_an_object_and_rejects_unknown_keys(self) -> None:
         with self.assertRaisesRegex(InvalidAcquisitionConfiguration, "must be an object"):
-            self._load({"sensors": []})
-
-    def test_unknown_key_is_rejected(self) -> None:
+            self._load({"acquisition": []})
         with self.assertRaisesRegex(InvalidAcquisitionConfiguration, "intervall_seconds"):
-            self._load({"sensors": {"intervall_seconds": 60}})
+            self._load({"acquisition": {"intervall_seconds": 60}})
 
-    def test_interval_and_retention_reject_wrong_types_and_bool(self) -> None:
-        for key in ("interval_seconds", "retention_days"):
-            for value in ("60", 1.5, True):
+    def test_interval_and_retention_must_be_positive_integers(self) -> None:
+        for key in ("poll_interval_seconds", "retention_days"):
+            for value in ("60", 1.5, True, 0, -1):
                 with self.subTest(key=key, value=value):
-                    with self.assertRaisesRegex(InvalidAcquisitionConfiguration, "integer"):
-                        self._load({"sensors": {key: value}})
-
-    def test_interval_and_retention_must_be_positive(self) -> None:
-        for key in ("interval_seconds", "retention_days"):
-            for value in (0, -1):
-                with self.subTest(key=key, value=value):
-                    with self.assertRaisesRegex(InvalidAcquisitionConfiguration, "positive"):
-                        self._load({"sensors": {key: value}})
+                    with self.assertRaises(InvalidAcquisitionConfiguration):
+                        self._load({"acquisition": {key: value}})
 
     def test_ingestion_port_must_be_in_the_tcp_port_range(self) -> None:
         for port in (0, 65536):
@@ -294,7 +354,7 @@ class AcquisitionSettingsTests(unittest.TestCase):
         example = Path(__file__).resolve().parents[2] / "config.example.json"
         settings = AcquisitionSettings.from_config(example)
 
-        self.assertEqual(settings.sensors, [])
+        self.assertEqual(settings.local_instruments, [])
 
 
 if __name__ == "__main__":

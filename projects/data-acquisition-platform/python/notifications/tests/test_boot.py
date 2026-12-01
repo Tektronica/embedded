@@ -1,25 +1,21 @@
 import smtplib
-import sqlite3
 import unittest
 from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 
 from data_acquisition.notifications import boot
 from data_acquisition.notifications.boot import (
     format_offline_gap,
-    last_reading_before,
+    last_observation_before,
     read_uptime,
     run_boot,
 )
 from data_acquisition.notifications.contracts import Notification
-from data_acquisition.shared.contracts import RegisteredSensor
-from data_acquisition.shared.db import SCHEMA_VERSION, schema_sql
-from data_acquisition.shared.db.sqlite_reader import SQLiteMeasurementReader
-from data_acquisition.shared.measurements import Measurement, StoredMeasurement
-from data_acquisition.shared.registry import TEMPERATURE
+from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
+from data_acquisition.shared.db.sqlite_writer import SQLiteRecordWriter
+from data_acquisition.shared.records import ObservationRecord, StreamDefinition
 
 ZONE = timezone(timedelta(hours=-5), "EST")
 NOW = datetime(2026, 10, 21, 14, 5, tzinfo=ZONE)
@@ -27,40 +23,24 @@ UPTIME = timedelta(minutes=5)
 STARTED_AT = NOW - UPTIME
 
 
-def temperature(observed_at: datetime, sensor_id: str = "sensor-am2302") -> StoredMeasurement:
-    return StoredMeasurement(
-        "temperature_humidity",
-        Measurement(
-            sensor_id=sensor_id,
-            observed_at=observed_at,
-            property_id=TEMPERATURE.property_id,
-            value=293.15,
-            unit=TEMPERATURE.si_unit,
-        ),
+def temperature(
+    observed_at: datetime, instrument_id: str = "sensor-am2302"
+) -> ObservationRecord:
+    return ObservationRecord(
+        instrument_id=instrument_id,
+        stream_key="air-temperature",
+        observed_at=observed_at,
+        value=293.15,
     )
 
 
 class ReaderFake:
-    def __init__(self, latest: list[StoredMeasurement]) -> None:
-        self._latest = latest
+    def __init__(self, observations: list[ObservationRecord]) -> None:
+        self._observations = observations
 
-    def registered_sensors(self) -> list[RegisteredSensor]:
-        return []
-
-    def sensor_type(self, sensor_id: str) -> str | None:
-        return None
-
-    def latest(self) -> list[StoredMeasurement]:
-        return self._latest
-
-    def latest_before(self, cutoff: datetime) -> list[StoredMeasurement]:
-        return [item for item in self._latest if item.measurement.observed_at < cutoff]
-
-    def latest_for_sensor(self, sensor_id: str) -> list[StoredMeasurement]:
-        return []
-
-    def series(self, sensor_id: str, property_id: str, since: datetime, limit: int = 3000) -> list[StoredMeasurement]:
-        return []
+    def latest_observation_before(self, cutoff: datetime) -> ObservationRecord | None:
+        earlier = [item for item in self._observations if item.observed_at < cutoff]
+        return max(earlier, key=lambda item: item.observed_at) if earlier else None
 
 
 class NotifierFake:
@@ -100,56 +80,62 @@ class FormatOfflineGapTests(unittest.TestCase):
                 self.assertEqual(format_offline_gap(gap), expected)
 
 
-class LastReadingBeforeTests(unittest.TestCase):
-    def test_ignores_readings_after_the_start(self) -> None:
-        before = temperature(STARTED_AT - timedelta(hours=1))
-        reader = ReaderFake([before, temperature(STARTED_AT + timedelta(minutes=1), "sensor-bme280")])
-
-        self.assertEqual(last_reading_before(reader, STARTED_AT), before.measurement)
-
-    def test_picks_the_newest_across_sensors(self) -> None:
+class LastObservationBeforeTests(unittest.TestCase):
+    def test_ignores_later_observations_and_picks_the_newest_earlier_one(self) -> None:
         newest = temperature(STARTED_AT - timedelta(minutes=10), "sensor-bme280")
-        reader = ReaderFake([temperature(STARTED_AT - timedelta(hours=2)), newest])
+        reader = ReaderFake(
+            [
+                temperature(STARTED_AT - timedelta(hours=2)),
+                newest,
+                temperature(STARTED_AT + timedelta(minutes=1)),
+            ]
+        )
 
-        self.assertEqual(last_reading_before(reader, STARTED_AT), newest.measurement)
+        self.assertEqual(last_observation_before(reader, STARTED_AT), newest)
 
-    def test_no_readings_returns_none(self) -> None:
-        self.assertIsNone(last_reading_before(ReaderFake([]), STARTED_AT))
+    def test_no_observations_returns_none(self) -> None:
+        self.assertIsNone(last_observation_before(ReaderFake([]), STARTED_AT))
 
     def test_missing_database_returns_none(self) -> None:
         with TemporaryDirectory() as directory:
-            reader = SQLiteMeasurementReader(Path(directory) / "missing.sqlite3")
+            reader = SQLiteRecordReader(Path(directory) / "missing.sqlite3")
 
-            self.assertIsNone(last_reading_before(reader, STARTED_AT))
+            self.assertIsNone(last_observation_before(reader, STARTED_AT))
 
-    def test_reading_after_the_start_does_not_hide_the_earlier_one(self) -> None:
+    def test_database_query_ignores_observations_after_start(self) -> None:
         earlier = STARTED_AT - timedelta(hours=1)
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "weather.sqlite3"
-            with sqlite3.connect(path) as connection:
-                connection.executescript(schema_sql())
-                connection.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
-                connection.execute(
-                    "INSERT INTO sensors (sensor_id, sensor_type) VALUES "
-                    "('sensor-am2302', 'temperature_humidity')"
+            path = Path(directory) / "platform.sqlite3"
+            writer = SQLiteRecordWriter(path)
+            writer.register_node("node-01", "local")
+            writer.register_instrument("sensor-am2302", "node-01", "temperature_humidity")
+            writer.register_stream(
+                StreamDefinition(
+                    instrument_id="sensor-am2302",
+                    stream_key="air-temperature",
+                    value_type="number",
+                    unit="http://qudt.org/vocab/unit/K",
                 )
-                for observed_at in (earlier, STARTED_AT + timedelta(minutes=1)):
-                    utc_time = observed_at.astimezone(timezone.utc).isoformat()
-                    connection.execute(
-                        "INSERT INTO measurements VALUES (?, ?, ?, 'sensor-am2302', ?, 293.15, ?, 'valid', NULL)",
-                        (str(uuid4()), utc_time, utc_time, TEMPERATURE.property_id, TEMPERATURE.si_unit),
-                    )
+            )
+            writer.save_observations(
+                [
+                    temperature(earlier),
+                    temperature(STARTED_AT + timedelta(minutes=1)),
+                ]
+            )
 
-            last = last_reading_before(SQLiteMeasurementReader(path), STARTED_AT)
+            last = last_observation_before(SQLiteRecordReader(path), STARTED_AT)
 
         self.assertIsNotNone(last)
         self.assertEqual(last.observed_at, earlier)
 
 
 class RunBootTests(unittest.TestCase):
-    def test_sends_one_email_with_the_start_and_the_gap(self) -> None:
+    def test_sends_one_email_with_start_and_offline_gap(self) -> None:
         notifier = NotifierFake()
-        reader = ReaderFake([temperature(STARTED_AT - timedelta(hours=3, minutes=12))])
+        reader = ReaderFake(
+            [temperature(STARTED_AT - timedelta(hours=3, minutes=12))]
+        )
 
         succeeded = run_boot(reader, notifier.create, NOW, lambda: UPTIME)
 
@@ -159,18 +145,20 @@ class RunBootTests(unittest.TestCase):
         self.assertEqual(
             notifier.sent[0].body,
             "The data acquisition platform started at 2026-10-21 14:00 EST.\n"
-            "Last reading before the start: 2026-10-21 10:48 EST (sensor-am2302).\n"
+            "Last observation before the start: 2026-10-21 10:48 EST "
+            "(sensor-am2302/air-temperature).\n"
             "Offline for about 3 h 12 min.\n",
         )
 
-    def test_no_earlier_reading_says_so(self) -> None:
+    def test_no_earlier_observation_says_so(self) -> None:
         notifier = NotifierFake()
 
         run_boot(ReaderFake([]), notifier.create, NOW, lambda: UPTIME)
 
         self.assertEqual(
             notifier.sent[0].body,
-            "The data acquisition platform started at 2026-10-21 14:00 EST.\nNo earlier reading was found.\n",
+            "The data acquisition platform started at 2026-10-21 14:00 EST.\n"
+            "No earlier observation was found.\n",
         )
 
     def test_send_failure_returns_false(self) -> None:
