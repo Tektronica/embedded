@@ -1,6 +1,6 @@
 # Remote ESP32 sensors
 
-Local Raspberry Pi sensors and remote ESP32 sensors use the same acquisition process, measurement catalog, validation, and SQLite writer. Local adapters are polled by the Pi's scheduler; remote devices push readings over HTTP. The web dashboard remains a separate read-only Flask service.
+Local Raspberry Pi sensors and remote ESP32 sensors use the same acquisition process, measurement catalog, validation, and SQLite writer. Local adapters are polled by the Pi's scheduler; remote devices push readings over HTTP. The web dashboard reads stored records and permits authenticated edits to node/device display names and locations; acquisition remains the only observation writer.
 
 The HTTP body uses an application-specific envelope containing SenML-style measurement records. It is not strict `application/senml+json`: the application adds sensor IDs, measurement IDs, and timestamps, while `n`, `u`, and `v` follow SenML conventions.
 

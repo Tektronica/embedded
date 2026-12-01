@@ -1,10 +1,10 @@
 # Set Up Web Server
 
-The web package reads observations and records from the acquisition database. Optional dashboard editing is limited to node/device display names and locations, protected by operator-password login and CSRF tokens; observations remain acquisition-owned.
+The web package reads observations and records from the acquisition database. Dashboard access requires the operator credentials in `.env`; node/device display names and locations are editable after login, protected by CSRF tokens. Observations remain acquisition-owned.
 
 ## Dashboard configuration
 
-Set both `WEB_ADMIN_PASSWORD` and `WEB_SESSION_SECRET` in `.env` to enable editing. The overview then allows an operator to change a node or device display name and location. Clearing the name restores the immutable system ID as the visible fallback; clearing the location restores `unassigned`. Without these credentials, the dashboard remains read-only and the login route is unavailable.
+Set `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` in `.env`. All three are required; without them, dashboard and API access is unavailable. No default username or password is provided. The overview allows an operator to change a node or device display name and location. Clearing the name restores the immutable system ID as the visible fallback; clearing the location restores `unassigned`.
 
 The dashboard uses HTTP by default. Keep it on a trusted local network and never forward port 5000 to the internet. Passwords and session cookies are not encrypted over HTTP. For remote access, place the app behind an HTTPS reverse proxy and set `WEB_COOKIE_SECURE=true`; do not expose the Waitress port directly.
 
@@ -53,4 +53,4 @@ http://<hostname>.local:5000
 
 Some Android browsers don't resolve `.local` names. Use the Pi's IP address instead, which `hostname -I` prints on the Pi. Reserve that address for the Pi in the router's DHCP settings so the URL doesn't change.
 
-Dashboard reading remains available on the local network without login; metadata editing requires the optional operator login described above. Away from the local network, rely on the [email digest](../../operations/email-digest/README.md). Never forward port 5000 on the router: that publishes the dashboard without transport encryption.
+Dashboard reading and metadata editing both require login. Away from the local network, rely on the [email digest](../../operations/email-digest/README.md). Never forward port 5000 on the router: that publishes the dashboard without transport encryption.
