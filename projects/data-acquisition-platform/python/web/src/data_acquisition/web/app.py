@@ -57,6 +57,7 @@ def create_app(
         DATABASE_PATH=database_path(config_path),
         STALE_AFTER=timedelta(minutes=read_stale_after_minutes(document)),
         DEFAULT_UNIT_SYSTEM=read_unit_system(document),
+        WEB_ADMIN_USERNAME=os.getenv("WEB_ADMIN_USERNAME"),
         WEB_ADMIN_PASSWORD=os.getenv("WEB_ADMIN_PASSWORD"),
         SECRET_KEY=os.getenv("WEB_SESSION_SECRET"),
         SESSION_COOKIE_SECURE=secure_cookie_setting in {"1", "true", "yes"},
@@ -66,21 +67,26 @@ def create_app(
     )
     if test_config:
         app.config.update(test_config)
+    username = app.config["WEB_ADMIN_USERNAME"]
     password = app.config["WEB_ADMIN_PASSWORD"]
     secret_key = app.config["SECRET_KEY"]
+    if username is not None and not isinstance(username, str):
+        raise ValueError("WEB_ADMIN_USERNAME must be a string")
     if password is not None and not isinstance(password, str):
         raise ValueError("WEB_ADMIN_PASSWORD must be a string")
     if secret_key is not None and not isinstance(secret_key, str):
         raise ValueError("WEB_SESSION_SECRET must be a string")
-    if bool(password) != bool(secret_key):
+    configured_credentials = (username, password, secret_key)
+    if any(configured_credentials) and not all(configured_credentials):
         raise ValueError(
-            "WEB_ADMIN_PASSWORD and WEB_SESSION_SECRET must be configured together"
+            "WEB_ADMIN_USERNAME, WEB_ADMIN_PASSWORD, and WEB_SESSION_SECRET "
+            "must be configured together"
         )
-    if password and len(password) < 16:
-        raise ValueError("WEB_ADMIN_PASSWORD must contain at least 16 characters")
+    if username is not None and not username.strip():
+        raise ValueError("WEB_ADMIN_USERNAME must not be empty")
     if secret_key and len(secret_key) < 32:
         raise ValueError("WEB_SESSION_SECRET must contain at least 32 characters")
-    app.config["METADATA_EDITING_ENABLED"] = bool(password)
+    app.config["METADATA_EDITING_ENABLED"] = all(configured_credentials)
 
     reader = SQLiteRecordReader(app.config["DATABASE_PATH"])
     app.extensions["record_reader"] = reader
@@ -92,6 +98,20 @@ def create_app(
     app.extensions["device_health_assembler"] = DeviceHealthAssembler(reader, app.config["STALE_AFTER"])
     app.extensions["systemd_status_reader"] = systemd_status_reader or SystemdStatusReader()
     register_error_handlers(app)
+
+    @app.before_request
+    def require_dashboard_authentication() -> Response | WerkzeugResponse | None:
+        if request.endpoint == "static":
+            return None
+        if not app.config["METADATA_EDITING_ENABLED"]:
+            abort(503)
+        if request.endpoint in {"login", "authenticate"}:
+            return None
+        if session.get("operator_authenticated"):
+            return None
+        if request.method == "GET" and not request.path.startswith("/api/"):
+            return redirect(url_for("login"))
+        abort(401)
 
     @app.get("/")
     def dashboard() -> Response:
@@ -118,11 +138,17 @@ def create_app(
     def authenticate() -> Response | WerkzeugResponse:
         _require_editing_enabled()
         _validate_csrf_token()
+        username = request.form.get("username", "")
         password = request.form.get("password", "")
+        configured_username = str(app.config["WEB_ADMIN_USERNAME"])
         configured_password = str(app.config["WEB_ADMIN_PASSWORD"])
-        if not hmac.compare_digest(
+        username_matches = hmac.compare_digest(
+            username.encode("utf-8"), configured_username.encode("utf-8")
+        )
+        password_matches = hmac.compare_digest(
             password.encode("utf-8"), configured_password.encode("utf-8")
-        ):
+        )
+        if not username_matches or not password_matches:
             return make_response(
                 render_template(
                     "login.html", csrf_token=_csrf_token(), error="Invalid password"
@@ -240,7 +266,7 @@ def create_app(
 
 def _require_editing_enabled() -> None:
     if not current_app.config["METADATA_EDITING_ENABLED"]:
-        abort(404)
+        abort(503)
 
 
 def _require_operator() -> None:
