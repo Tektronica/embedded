@@ -50,16 +50,41 @@ class WebApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary_directory = TemporaryDirectory()
         self.database_path = Path(self.temporary_directory.name) / "weather.sqlite3"
-        config_path = Path(self.temporary_directory.name) / "config.json"
-        config_path.write_text(json.dumps({"storage": {"database_path": str(self.database_path)}}))
+        self.config_path = Path(self.temporary_directory.name) / "config.json"
+        self.config_path.write_text(
+            json.dumps({"storage": {"database_path": str(self.database_path)}})
+        )
         app = create_app(
-            {"TESTING": True, "WEB_ADMIN_PASSWORD": None, "SECRET_KEY": None},
-            config_path,
+            {
+                "TESTING": True,
+                "WEB_ADMIN_USERNAME": "test-admin",
+                "WEB_ADMIN_PASSWORD": "test-password",
+                "SECRET_KEY": "test-session-secret-key-that-is-long-enough",
+            },
+            self.config_path,
         )
         self.client = app.test_client()
+        self._login(self.client)
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
+
+    @staticmethod
+    def _login(client: Any) -> None:
+        response = client.get("/login")
+        match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
+        if match is None:
+            raise AssertionError("Login form did not contain a CSRF token")
+        login = client.post(
+            "/login",
+            data={
+                "username": "test-admin",
+                "password": "test-password",
+                "csrf_token": match.group(1).decode("ascii"),
+            },
+        )
+        if login.status_code != 303:
+            raise AssertionError("Test operator login failed")
 
     def test_stored_reading_renders_in_display_units(self) -> None:
         connection = create_database(self.database_path)
@@ -194,12 +219,36 @@ class WebApiTests(unittest.TestCase):
 
         self.assertEqual(self.client.post("/api/readings", json={}).status_code, 405)
         self.assertEqual(self.client.post("/api/sensors", json={}).status_code, 404)
-        self.assertEqual(
-            self.client.post("/configuration/devices/device-01").status_code, 404
-        )
         self.assertEqual(self.client.post("/operations").status_code, 405)
         self.assertEqual(self.client.get("/operations").status_code, 200)
-        self.assertEqual(self.client.get("/login").status_code, 404)
+
+    def test_dashboard_and_api_require_operator_login(self) -> None:
+        app = create_app(
+            {
+                "TESTING": True,
+                "WEB_ADMIN_USERNAME": "test-admin",
+                "WEB_ADMIN_PASSWORD": "test-password",
+                "SECRET_KEY": "test-session-secret-key-that-is-long-enough",
+            },
+            self.config_path,
+        )
+        client = app.test_client()
+
+        self.assertEqual(client.get("/").status_code, 302)
+        self.assertEqual(client.get("/api/readings").status_code, 401)
+
+    def test_dashboard_is_unavailable_without_credentials(self) -> None:
+        app = create_app(
+            {
+                "TESTING": True,
+                "WEB_ADMIN_USERNAME": None,
+                "WEB_ADMIN_PASSWORD": None,
+                "SECRET_KEY": None,
+            },
+            self.config_path,
+        )
+
+        self.assertEqual(app.test_client().get("/").status_code, 503)
 
     def test_health_page_shows_sensor_location_device_and_systemd_status(self) -> None:
         connection = create_database(self.database_path)
@@ -303,7 +352,12 @@ class StatusConfigTests(unittest.TestCase):
     def _create(self, document: Any) -> Flask:
         self.path.write_text(json.dumps(document))
         return create_app(
-            {"TESTING": True, "WEB_ADMIN_PASSWORD": None, "SECRET_KEY": None},
+            {
+                "TESTING": True,
+                "WEB_ADMIN_USERNAME": None,
+                "WEB_ADMIN_PASSWORD": None,
+                "SECRET_KEY": None,
+            },
             self.path,
         )
 
@@ -350,7 +404,8 @@ class MetadataEditingTests(unittest.TestCase):
         app = create_app(
             {
                 "TESTING": True,
-                "WEB_ADMIN_PASSWORD": "a-long-test-password",
+                "WEB_ADMIN_USERNAME": "admin",
+                "WEB_ADMIN_PASSWORD": "admin",
                 "SECRET_KEY": "test-session-secret-key-that-is-long-enough",
             },
             config_path,
@@ -398,13 +453,17 @@ class MetadataEditingTests(unittest.TestCase):
         self.assertEqual(
             self.client.post(
                 "/login",
-                data={"password": "incorrect-password", "csrf_token": csrf},
+                data={
+                    "username": "admin",
+                    "password": "incorrect-password",
+                    "csrf_token": csrf,
+                },
             ).status_code,
             401,
         )
         login = self.client.post(
             "/login",
-            data={"password": "a-long-test-password", "csrf_token": csrf},
+            data={"username": "admin", "password": "admin", "csrf_token": csrf},
         )
         self.assertEqual(login.status_code, 303)
 
@@ -459,7 +518,8 @@ class MetadataEditingTests(unittest.TestCase):
         self.client.post(
             "/login",
             data={
-                "password": "a-long-test-password",
+                "username": "admin",
+                "password": "admin",
                 "csrf_token": self._csrf(login_page),
             },
         )

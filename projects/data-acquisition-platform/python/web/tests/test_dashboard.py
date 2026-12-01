@@ -61,8 +61,31 @@ class DashboardTestCase(unittest.TestCase):
             config["display"] = display
         path = Path(self.directory.name) / "config.json"
         path.write_text(json.dumps(config))
-        self.app = create_app({"TESTING": True}, path)
-        return self.app.test_client()
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "WEB_ADMIN_USERNAME": "test-admin",
+                "WEB_ADMIN_PASSWORD": "test-password",
+                "SECRET_KEY": "test-session-secret-key-that-is-long-enough",
+            },
+            path,
+        )
+        client = self.app.test_client()
+        login_page = client.get("/login")
+        match = re.search(rb'name="csrf_token" value="([^"]+)"', login_page.data)
+        if match is None:
+            raise AssertionError("Login form did not contain a CSRF token")
+        response = client.post(
+            "/login",
+            data={
+                "username": "test-admin",
+                "password": "test-password",
+                "csrf_token": match.group(1).decode("ascii"),
+            },
+        )
+        if response.status_code != 303:
+            raise AssertionError("Test operator login failed")
+        return client
 
     def assemble(self, sensor_id: str | None = None, property_key: str | None = None) -> DashboardView:
         self.client()
@@ -109,7 +132,9 @@ class UnitPrecedenceTests(DashboardTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("Temperature in °F".encode(), response.data)
-        self.assertNotIn("Set-Cookie", response.headers)
+        self.assertFalse(
+            any(cookie.startswith("unit=") for cookie in response.headers.getlist("Set-Cookie"))
+        )
 
     def test_invalid_query_falls_back_to_config_default(self) -> None:
         response = self.client({"temperature_unit": "fahrenheit"}).get("/streams?unit=")
@@ -127,7 +152,12 @@ class UnitPrecedenceTests(DashboardTestCase):
         self.assertIn("Cookie", response.headers["Vary"])
 
     def test_no_query_sets_no_cookie(self) -> None:
-        self.assertNotIn("Set-Cookie", self.client().get("/streams").headers)
+        self.assertFalse(
+            any(
+                cookie.startswith("unit=")
+                for cookie in self.client().get("/streams").headers.getlist("Set-Cookie")
+            )
+        )
 
     def test_api_series_stays_si_under_fahrenheit(self) -> None:
         client = self.client({"temperature_unit": "fahrenheit"})
