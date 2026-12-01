@@ -8,7 +8,7 @@ from data_acquisition.shared.errors import (
 
 
 class SQLiteConfigurationWriter:
-    """Writes only operator-editable node and device metadata."""
+    """Writes only operator-editable node and instrument metadata."""
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = Path(database_path)
@@ -21,12 +21,12 @@ class SQLiteConfigurationWriter:
             (display_name, location_id, node_id),
         )
 
-    def set_device_metadata(
-        self, device_id: str, display_name: str | None, location_id: str
+    def set_instrument_metadata(
+        self, instrument_id: str, display_name: str | None, location_id: str
     ) -> bool:
         return self._update(
-            "UPDATE devices SET display_name = ?, location_id = ? WHERE device_id = ?",
-            (display_name, location_id, device_id),
+            "UPDATE instruments SET display_name = ?, location_id = ? WHERE instrument_id = ?",
+            (display_name, location_id, instrument_id),
         )
 
     def _update(self, query: str, values: tuple[str | None, str, str]) -> bool:

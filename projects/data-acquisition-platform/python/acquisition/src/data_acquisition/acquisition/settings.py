@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from data_acquisition.acquisition.config import (
-    LocalSensorConfig,
-    parse_sensor_configs,
+    LocalInstrumentConfig,
+    parse_local_instruments,
 )
 from data_acquisition.acquisition.errors import (
     InvalidAcquisitionConfiguration,
@@ -18,23 +18,27 @@ from data_acquisition.shared.settings import (
     read_section,
 )
 
-SENSORS_KEYS = frozenset({"interval_seconds", "retention_days", "devices"})
+ACQUISITION_KEYS = frozenset(
+    {"poll_interval_seconds", "retention_days", "local_instruments"}
+)
 INGESTION_KEYS = frozenset({"host", "port"})
 
 
 @dataclass(frozen=True)
 class AcquisitionSettings:
     database_path: Path
-    interval_seconds: int
+    poll_interval_seconds: int
     retention_days: int
-    sensors: list[LocalSensorConfig]
+    local_instruments: list[LocalInstrumentConfig]
     ingest_host: str
     ingest_port: int
 
     @classmethod
     def from_config(cls, config_path: Path = DEFAULT_CONFIG_PATH) -> "AcquisitionSettings":
         document = load_config(config_path)
-        section = read_section(document, "sensors", SENSORS_KEYS, InvalidAcquisitionConfiguration)
+        section = read_section(
+            document, "acquisition", ACQUISITION_KEYS, InvalidAcquisitionConfiguration
+        )
         ingestion = read_section(
             document, "ingestion", INGESTION_KEYS, InvalidIngestionConfiguration
         )
@@ -50,13 +54,19 @@ class AcquisitionSettings:
             raise InvalidIngestionConfiguration("Config key 'ingestion.port' must be from 1 to 65535")
         return cls(
             database_path=database_path(config_path),
-            interval_seconds=read_positive_int(
-                section, "sensors", "interval_seconds", 60, InvalidAcquisitionConfiguration
+            poll_interval_seconds=read_positive_int(
+                section,
+                "acquisition",
+                "poll_interval_seconds",
+                60,
+                InvalidAcquisitionConfiguration,
             ),
             retention_days=read_positive_int(
-                section, "sensors", "retention_days", 30, InvalidAcquisitionConfiguration
+                section, "acquisition", "retention_days", 30, InvalidAcquisitionConfiguration
             ),
-            sensors=parse_sensor_configs(section.get("devices", [])),
+            local_instruments=parse_local_instruments(
+                section.get("local_instruments", [])
+            ),
             ingest_host=host,
             ingest_port=port,
         )

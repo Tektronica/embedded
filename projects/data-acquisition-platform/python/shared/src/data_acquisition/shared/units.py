@@ -2,62 +2,54 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from data_acquisition.shared.registry import QUANTITY_KIND, PropertyDefinition
+from data_acquisition.shared.records import StreamDefinition
 
-TEMPERATURE_QUANTITY_KIND = f"{QUANTITY_KIND}Temperature"
-
-
-@dataclass(frozen=True)
-class UnitConversion:
-    unit: str
-    scale: float
-    offset: float
-
-    def apply(self, si_value: float) -> float:
-        return si_value * self.scale + self.offset
+TEMPERATURE_QUANTITY_KIND = "http://qudt.org/vocab/quantitykind/Temperature"
 
 
 @dataclass(frozen=True)
 class UnitSystem:
-    """Converts stored SI values for presentation. A quantity kind with no conversion keeps the property's own display unit."""
-
     key: str
     code: str
     temperature_symbol: str
-    conversions: Mapping[str, UnitConversion]
 
-    def value(self, prop: PropertyDefinition, si_value: float) -> float:
-        conversion = self.conversions.get(prop.quantity_kind_uri)
-        return conversion.apply(si_value) if conversion else prop.display_value(si_value)
+    def value(self, stream: StreamDefinition, canonical_value: float) -> float:
+        if self._is_temperature(stream) and self.key == "fahrenheit":
+            return canonical_value * 9 / 5 - 459.67
+        scale = _metadata_number(stream.metadata, "display_scale", 1.0)
+        offset = _metadata_number(stream.metadata, "display_offset", 0.0)
+        return canonical_value * scale + offset
 
-    def unit(self, prop: PropertyDefinition) -> str:
-        conversion = self.conversions.get(prop.quantity_kind_uri)
-        return conversion.unit if conversion else prop.display_unit
+    def unit(self, stream: StreamDefinition) -> str:
+        if self._is_temperature(stream) and self.key == "fahrenheit":
+            return "°F"
+        unit = stream.metadata.get("display_unit")
+        return unit if isinstance(unit, str) else stream.unit
+
+    @staticmethod
+    def _is_temperature(stream: StreamDefinition) -> bool:
+        quantity_kind = stream.metadata.get("quantity_kind_uri")
+        return quantity_kind == TEMPERATURE_QUANTITY_KIND
 
 
-CELSIUS = UnitSystem("celsius", "c", "°C", MappingProxyType({}))
-FAHRENHEIT = UnitSystem(
-    "fahrenheit",
-    "f",
-    "°F",
-    MappingProxyType({f"{QUANTITY_KIND}Temperature": UnitConversion("°F", 9 / 5, -273.15 * 9 / 5 + 32)}),
+CELSIUS = UnitSystem("celsius", "c", "°C")
+FAHRENHEIT = UnitSystem("fahrenheit", "f", "°F")
+UNIT_SYSTEMS: Mapping[str, UnitSystem] = MappingProxyType(
+    {system.key: system for system in (CELSIUS, FAHRENHEIT)}
 )
 
-UNIT_SYSTEMS = MappingProxyType({system.key: system for system in (CELSIUS, FAHRENHEIT)})
 
-
-def format_property_value(
-    prop: PropertyDefinition,
+def format_stream_value(
+    stream: StreamDefinition,
     units: UnitSystem,
     value: float,
     *,
     delta: bool = False,
 ) -> str:
-    """Formats a property value in the selected unit and an alternate temperature unit."""
-    if prop.quantity_kind_uri != TEMPERATURE_QUANTITY_KIND:
-        unit = units.unit(prop)
-        unit_suffix = f" {unit}" if unit else ""
-        return f"{value:+.1f}{unit_suffix}" if delta else f"{value:.1f}{unit_suffix}"
+    if not UnitSystem._is_temperature(stream):
+        symbol = units.unit(stream)
+        suffix = f" {symbol}" if symbol else ""
+        return f"{value:+.1f}{suffix}" if delta else f"{value:.1f}{suffix}"
 
     if units.key == CELSIUS.key:
         primary = f"{value:+.1f} °C" if delta else f"{value:.1f} °C"
@@ -71,29 +63,28 @@ def format_property_value(
     return f"{primary} ({alternate_text} °C)"
 
 
-def format_property_range(
-    prop: PropertyDefinition,
+def format_stream_range(
+    stream: StreamDefinition,
     units: UnitSystem,
     minimum: float,
     maximum: float,
 ) -> str:
-    """Formats a property range consistently with format_property_value."""
-    if prop.quantity_kind_uri != TEMPERATURE_QUANTITY_KIND:
-        unit = units.unit(prop)
-        unit_suffix = f" {unit}" if unit else ""
-        return f"{minimum:.1f} / {maximum:.1f}{unit_suffix}"
+    if not UnitSystem._is_temperature(stream):
+        symbol = units.unit(stream)
+        suffix = f" {symbol}" if symbol else ""
+        return f"{minimum:.1f} / {maximum:.1f}{suffix}"
 
     if units.key == CELSIUS.key:
         return (
             f"{minimum:.1f} / {maximum:.1f} °C "
-            f"({celsius_to_fahrenheit(minimum):.1f} / {celsius_to_fahrenheit(maximum):.1f} °F)"
+            f"({celsius_to_fahrenheit(minimum):.1f} / "
+            f"{celsius_to_fahrenheit(maximum):.1f} °F)"
         )
 
-    minimum_celsius = fahrenheit_to_celsius(minimum)
-    maximum_celsius = fahrenheit_to_celsius(maximum)
     return (
         f"{minimum:.1f} / {maximum:.1f} °F "
-        f"({minimum_celsius:.1f} / {maximum_celsius:.1f} °C)"
+        f"({fahrenheit_to_celsius(minimum):.1f} / "
+        f"{fahrenheit_to_celsius(maximum):.1f} °C)"
     )
 
 
@@ -107,3 +98,8 @@ def fahrenheit_to_celsius(value: float) -> float:
 
 def unit_system_for_code(code: str | None) -> UnitSystem | None:
     return next((system for system in UNIT_SYSTEMS.values() if system.code == code), None)
+
+
+def _metadata_number(metadata: Mapping[str, object], key: str, default: float) -> float:
+    value = metadata.get(key, default)
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default

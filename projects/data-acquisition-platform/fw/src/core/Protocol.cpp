@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <set>
 
-namespace weather_station {
+namespace data_acquisition {
 namespace {
 
 bool isHexDigit(char value) {
@@ -72,38 +72,40 @@ bool isValidPlainHttpBaseUrl(const std::string& value) {
   return true;
 }
 
-bool isValidManifest(const std::vector<SensorDefinition>& manifest) {
-  if (manifest.empty() || manifest.size() > kMaxSensorsPerDevice) return false;
+bool isValidManifest(const std::vector<InstrumentDefinition>& manifest) {
+  if (manifest.empty() || manifest.size() > kMaxInstrumentsPerNode) return false;
 
   std::set<std::string> keys;
-  for (const SensorDefinition& sensor : manifest) {
-    if (!isValidIdentifier(sensor.key) || !isValidIdentifier(sensor.type, 64) ||
-        !keys.insert(sensor.key).second) {
+  for (const InstrumentDefinition& instrument : manifest) {
+    if (!isValidIdentifier(instrument.instrumentKey) ||
+        !isValidIdentifier(instrument.instrumentType, 64) ||
+        !keys.insert(instrument.instrumentKey).second) {
       return false;
     }
   }
   return true;
 }
 
-bool isValidDeviceProfile(const DeviceProfile& profile, const std::string& deviceId,
-                          const std::vector<SensorDefinition>& manifest) {
-  if (!isValidIdentifier(deviceId) || profile.deviceId != deviceId ||
+bool isValidNodeProfile(const NodeProfile& profile, const std::string& nodeId,
+                          const std::vector<InstrumentDefinition>& manifest) {
+  if (!isValidIdentifier(nodeId) || profile.nodeId != nodeId ||
       !isValidIdentifier(profile.credential, 256) || !isValidManifest(manifest) ||
-      profile.sensors.size() != manifest.size()) {
+      profile.instruments.size() != manifest.size()) {
     return false;
   }
 
   std::set<std::string> seenKeys;
-  std::set<std::string> seenSensorIds;
-  for (const SensorBinding& binding : profile.sensors) {
-    if (!isValidIdentifier(binding.key) || !isValidIdentifier(binding.sensorId) ||
-        !seenKeys.insert(binding.key).second ||
-        !seenSensorIds.insert(binding.sensorId).second) {
+  std::set<std::string> seenInstrumentIds;
+  for (const InstrumentBinding& binding : profile.instruments) {
+    if (!isValidIdentifier(binding.instrumentKey) ||
+        !isValidIdentifier(binding.instrumentId) ||
+        !seenKeys.insert(binding.instrumentKey).second ||
+        !seenInstrumentIds.insert(binding.instrumentId).second) {
       return false;
     }
     const auto expected = std::find_if(
-        manifest.begin(), manifest.end(), [&binding](const SensorDefinition& sensor) {
-          return sensor.key == binding.key;
+        manifest.begin(), manifest.end(), [&binding](const InstrumentDefinition& instrument) {
+          return instrument.instrumentKey == binding.instrumentKey;
         });
     if (expected == manifest.end()) return false;
   }
@@ -167,11 +169,11 @@ bool isValidUtcTimestamp(const std::string& value) {
   return day >= 1 && day <= maxDay;
 }
 
-std::string formatDeviceId(std::uint64_t efuseMac) {
+std::string formatNodeId(std::uint64_t efuseMac) {
   char value[19] = {};
   std::snprintf(value, sizeof(value), "esp32-%012llx",
                 static_cast<unsigned long long>(efuseMac & 0xFFFFFFFFFFFFULL));
   return value;
 }
 
-}  // namespace weather_station
+}  // namespace data_acquisition

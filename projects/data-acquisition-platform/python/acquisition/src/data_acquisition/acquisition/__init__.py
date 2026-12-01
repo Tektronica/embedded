@@ -1,1 +1,1 @@
-"""Acquisition service for local polling and remote measurement ingestion."""
+"""Acquisition service for local polling and remote observation ingestion."""

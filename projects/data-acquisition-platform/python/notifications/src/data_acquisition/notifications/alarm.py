@@ -1,6 +1,5 @@
 import logging
 import sys
-from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime
 
@@ -8,87 +7,98 @@ from data_acquisition.notifications.alarm_rules import AlarmRule
 from data_acquisition.notifications.alarm_state import AlarmStateStore
 from data_acquisition.notifications.alarms import (
     AlarmReading,
-    SensorSnapshot,
+    InstrumentSnapshot,
     evaluate_alarms,
     format_notification,
 )
 from data_acquisition.notifications.contracts import Notifier
 from data_acquisition.notifications.email import EmailNotifier
 from data_acquisition.notifications.settings import AlarmSettings, load_smtp_settings
-from data_acquisition.shared.contracts import MeasurementReader
+from data_acquisition.shared.contracts import RecordReader
 from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
 from data_acquisition.shared.errors import PlatformError
-from data_acquisition.shared.measurements import StoredMeasurement
-from data_acquisition.shared.registry import get_property_definition, get_sensor_definition
+from data_acquisition.shared.records import InstrumentInfo, ObservationRecord, StreamDefinition
+from data_acquisition.shared.units import CELSIUS, UnitSystem
 
 
-def read_snapshots(reader: MeasurementReader, sensors: set[str]) -> dict[str, SensorSnapshot]:
-    stored_by_sensor: defaultdict[str, list[StoredMeasurement]] = defaultdict(list)
-    for stored in reader.latest():
-        if stored.measurement.sensor_id in sensors:
-            stored_by_sensor[stored.measurement.sensor_id].append(stored)
-    return {sensor: _snapshot(items) for sensor, items in stored_by_sensor.items()}
-
-
-def _snapshot(items: list[StoredMeasurement]) -> SensorSnapshot:
-    readings: dict[str, AlarmReading] = {}
-    for stored in items:
-        prop = get_property_definition(stored.sensor_type, stored.measurement.property_id)
-        readings[prop.key] = AlarmReading(
-            property=prop,
-            value=prop.display_value(stored.measurement.value),
-            si_value=stored.measurement.value,
-            observed_at=stored.measurement.observed_at,
-        )
-    return SensorSnapshot(
-        last_observed_at=max(item.measurement.observed_at for item in items),
-        readings=readings,
-    )
+def read_snapshots(
+    reader: RecordReader,
+    instrument_ids: set[str],
+    units: UnitSystem,
+) -> dict[str, InstrumentSnapshot]:
+    snapshots: dict[str, InstrumentSnapshot] = {}
+    for instrument_id in instrument_ids:
+        streams = reader.streams(instrument_id)
+        readings: dict[str, AlarmReading] = {}
+        for stream in streams:
+            observations = reader.observations(instrument_id, stream.stream_key, limit=1)
+            if not observations:
+                continue
+            observation = observations[-1]
+            if not _is_number(observation):
+                continue
+            value = float(observation.value)
+            readings[stream.stream_key] = AlarmReading(
+                stream=stream,
+                value=units.value(stream, value),
+                observed_at=observation.observed_at,
+            )
+        if readings:
+            snapshots[instrument_id] = InstrumentSnapshot(
+                last_observed_at=max(reading.observed_at for reading in readings.values()),
+                readings=readings,
+            )
+    return snapshots
 
 
 def run_alarms(
     settings: AlarmSettings,
-    reader: MeasurementReader,
+    reader: RecordReader,
     store: AlarmStateStore,
     notifier_factory: Callable[[], Notifier],
     now: datetime,
 ) -> bool:
     """Returns False when the alarm email could not be sent. The state is then left as it was."""
     previous = store.load()
-    registered_sensors = reader.registered_sensors()
-    registered_ids = {sensor.sensor_id for sensor in registered_sensors}
-    monitored_sensors = {
-        sensor.sensor_id for sensor in registered_sensors if sensor.device_enabled
+    registered_instruments = reader.instruments()
+    registered_ids = {instrument.instrument_id for instrument in registered_instruments}
+    monitored_instruments = {
+        instrument.instrument_id
+        for instrument in registered_instruments
+        if instrument.enabled
     }
-    monitored_sensors.update(
-        rule.sensor for rule in settings.rules if rule.sensor not in registered_ids
+    monitored_instruments.update(
+        rule.instrument_id
+        for rule in settings.rules
+        if rule.instrument_id not in registered_ids
     )
-    snapshots = read_snapshots(reader, monitored_sensors) if monitored_sensors else {}
+    snapshots = (
+        read_snapshots(reader, monitored_instruments, CELSIUS)
+        if monitored_instruments
+        else {}
+    )
     state, events = evaluate_alarms(
         settings.rules,
         snapshots,
         previous,
         now,
         settings.stale_after,
-        monitored_sensors=tuple(monitored_sensors),
+        monitored_instruments=tuple(monitored_instruments),
     )
-    sensor_labels = {
-        sensor.sensor_id: (
-            f"{get_sensor_definition(sensor.sensor_type).label} at {sensor.location_id} "
-            f"[{sensor.sensor_id}]"
-        )
-        for sensor in registered_sensors
+    instrument_labels = {
+        instrument.instrument_id: instrument.display_name or instrument.instrument_id
+        for instrument in registered_instruments
     }
     logging.info(
-        "Checked %d sensors and %d rules, %d events",
-        len(monitored_sensors),
+        "Checked %d instruments and %d rules, %d events",
+        len(monitored_instruments),
         len(settings.rules),
         len(events),
     )
     if events:
         try:
             notifier_factory().send(
-                format_notification(events, now, settings.unit_system, sensor_labels)
+                format_notification(events, now, settings.unit_system, instrument_labels)
             )
         except (PlatformError, OSError):
             logging.exception("Could not send the alarm email for %d events", len(events))
@@ -96,6 +106,12 @@ def run_alarms(
         logging.info("Sent alarm email for %d events", len(events))
     store.save(state)
     return True
+
+
+def _is_number(observation: ObservationRecord) -> bool:
+    return isinstance(observation.value, (int, float)) and not isinstance(
+        observation.value, bool
+    )
 
 
 def main() -> None:

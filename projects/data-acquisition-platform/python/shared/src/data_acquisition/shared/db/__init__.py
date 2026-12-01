@@ -1,6 +1,6 @@
 from importlib.resources import files
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 8
 
 
 def schema_sql() -> str:

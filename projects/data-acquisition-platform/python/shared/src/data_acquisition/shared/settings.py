@@ -14,10 +14,10 @@ from data_acquisition.shared.errors import (
 from data_acquisition.shared.units import CELSIUS, UNIT_SYSTEMS, UnitSystem
 
 DEFAULT_CONFIG_PATH = Path("config.json")
-DEFAULT_DATABASE_PATH = "instance/weather.sqlite3"
+DEFAULT_DATABASE_PATH = "instance/platform.sqlite3"
 DEFAULT_STALE_AFTER_MINUTES = 5
 CONFIG_SECTIONS = frozenset(
-    {"storage", "sensors", "ingestion", "status", "display", "email", "alarms"}
+    {"storage", "acquisition", "ingestion", "status", "display", "email", "alarms"}
 )
 STATUS_KEYS = frozenset({"stale_after_minutes"})
 DISPLAY_KEYS = frozenset({"temperature_unit"})

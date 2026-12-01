@@ -1,1 +1,1 @@
-"""Shared observation contracts, device catalog, and SQLite persistence for the platform."""
+"""Shared record contracts and SQLite persistence for the platform."""

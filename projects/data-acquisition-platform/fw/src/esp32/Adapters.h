@@ -5,41 +5,41 @@
 #include <string>
 #include <vector>
 
-#include "core/WeatherStation.h"
+#include "core/AcquisitionNode.h"
 
-namespace weather_station {
+namespace data_acquisition {
 
-class Am2302Source final : public SensorSource {
+class Am2302Source final : public InstrumentSource {
  public:
   explicit Am2302Source(std::uint8_t dataPin);
-  const SensorDefinition& definition() const override;
-  bool read(std::vector<Reading>& readings) override;
+  const InstrumentDefinition& definition() const override;
+  bool read(std::vector<StreamReading>& readings) override;
 
  private:
-  SensorDefinition definition_{"temp-humidity", "temperature_humidity"};
+  InstrumentDefinition definition_{"temp-humidity", "temperature_humidity"};
   DHT sensor_;
 };
 
 class PreferencesProfileStore final : public ProfileStore {
  public:
-  PreferencesProfileStore(std::string deviceId,
-                          std::vector<SensorDefinition> manifest);
-  ProfileReadResult load(DeviceProfile& profile) override;
-  bool save(const DeviceProfile& profile) override;
+  PreferencesProfileStore(std::string nodeId,
+                          std::vector<InstrumentDefinition> manifest);
+  ProfileReadResult load(NodeProfile& profile) override;
+  bool save(const NodeProfile& profile) override;
 
  private:
-  std::string deviceId_;
-  std::vector<SensorDefinition> manifest_;
+  std::string nodeId_;
+  std::vector<InstrumentDefinition> manifest_;
 };
 
 class PiHttpApi final : public RemoteApi {
  public:
   explicit PiHttpApi(std::string baseUrl);
-  bool enroll(const std::string& deviceId, const std::string& pairingToken,
-              const std::vector<SensorDefinition>& manifest,
-              DeviceProfile& profile) override;
-  int send(const DeviceProfile& profile,
-           const std::vector<SensorBatch>& measurements) override;
+  bool enroll(const std::string& nodeId, const std::string& pairingToken,
+              const std::vector<InstrumentDefinition>& manifest,
+              NodeProfile& profile) override;
+  int send(const NodeProfile& profile,
+           const std::vector<InstrumentBatch>& observations) override;
 
  private:
   int post(const std::string& path, const std::string& bearerToken,
@@ -59,4 +59,4 @@ class Esp32UuidGenerator final : public UuidGenerator {
   std::string next() override;
 };
 
-}  // namespace weather_station
+}  // namespace data_acquisition

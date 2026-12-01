@@ -6,55 +6,55 @@
 #include <string>
 #include <vector>
 
-namespace weather_station {
+namespace data_acquisition {
 
-constexpr std::size_t kMaxSensorsPerDevice = 16;
-constexpr std::size_t kMaxMeasurementsPerRequest = 32;
+constexpr std::size_t kMaxInstrumentsPerNode = 16;
+constexpr std::size_t kMaxObservationsPerRequest = 32;
 constexpr std::size_t kMaxRequestBytes = 16 * 1024;
 
-struct SensorDefinition {
-  std::string key;
-  std::string type;
+struct InstrumentDefinition {
+  std::string instrumentKey;
+  std::string instrumentType;
 };
 
-struct SensorBinding {
-  std::string key;
-  std::string sensorId;
+struct InstrumentBinding {
+  std::string instrumentKey;
+  std::string instrumentId;
 };
 
-struct DeviceProfile {
-  std::string deviceId;
+struct NodeProfile {
+  std::string nodeId;
   std::string credential;
-  std::vector<SensorBinding> sensors;
+  std::vector<InstrumentBinding> instruments;
 };
 
-struct Reading {
-  std::string name;
+struct StreamReading {
+  std::string streamKey;
   std::string unit;
   double value;
 };
 
-struct Measurement {
+struct Observation {
   std::string id;
   std::string observedAt;
-  std::string name;
+  std::string streamKey;
   std::string unit;
   double value;
 };
 
-struct SensorBatch {
-  std::string sensorId;
-  std::vector<Measurement> measurements;
+struct InstrumentBatch {
+  std::string instrumentId;
+  std::vector<Observation> observations;
 };
 
 bool isValidIdentifier(const std::string& value, std::size_t maxLength = 128);
 bool isValidPlainHttpBaseUrl(const std::string& value);
-bool isValidManifest(const std::vector<SensorDefinition>& manifest);
-bool isValidDeviceProfile(const DeviceProfile& profile, const std::string& deviceId,
-                          const std::vector<SensorDefinition>& manifest);
+bool isValidManifest(const std::vector<InstrumentDefinition>& manifest);
+bool isValidNodeProfile(const NodeProfile& profile, const std::string& nodeId,
+                        const std::vector<InstrumentDefinition>& manifest);
 bool isValidUuidV4(const std::string& value);
 std::string formatUuidV4(std::array<std::uint8_t, 16> bytes);
 bool isValidUtcTimestamp(const std::string& value);
-std::string formatDeviceId(std::uint64_t efuseMac);
+std::string formatNodeId(std::uint64_t efuseMac);
 
-}  // namespace weather_station
+}  // namespace data_acquisition

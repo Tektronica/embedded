@@ -1,7 +1,7 @@
 import hmac
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -10,7 +10,6 @@ from flask import (
     Response,
     abort,
     current_app,
-    jsonify,
     make_response,
     redirect,
     render_template,
@@ -20,26 +19,20 @@ from flask import (
 )
 from werkzeug.wrappers import Response as WerkzeugResponse
 
-from data_acquisition.shared.contracts import ConfigurationWriter, MeasurementReader
+from data_acquisition.shared.contracts import ConfigurationWriter, RecordReader
 from data_acquisition.shared.db.sqlite_configuration_writer import SQLiteConfigurationWriter
 from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
-from data_acquisition.shared.registry import get_sensor_definition
 from data_acquisition.shared.settings import (
     DEFAULT_CONFIG_PATH,
     database_path,
     load_config,
     load_env,
     read_stale_after_minutes,
-    read_unit_system,
 )
-from data_acquisition.web.assemblers.dashboard import DashboardAssembler
-from data_acquisition.web.assemblers.health import DeviceHealthAssembler
-from data_acquisition.web.assemblers.measurement import MeasurementAssembler
+from data_acquisition.web.assemblers.health import InstrumentHealthAssembler
 from data_acquisition.web.assemblers.overview import OverviewAssembler
-from data_acquisition.web.assemblers.sensor import SensorAssembler
 from data_acquisition.web.errors import register_error_handlers
 from data_acquisition.web.systemd_status import SystemdStatusProvider, SystemdStatusReader
-from data_acquisition.web.unit_preference import UNIT_COOKIE, UNIT_COOKIE_MAX_AGE, resolve_unit
 
 
 def create_app(
@@ -56,7 +49,6 @@ def create_app(
     app.config.from_mapping(
         DATABASE_PATH=database_path(config_path),
         STALE_AFTER=timedelta(minutes=read_stale_after_minutes(document)),
-        DEFAULT_UNIT_SYSTEM=read_unit_system(document),
         WEB_ADMIN_USERNAME=os.getenv("WEB_ADMIN_USERNAME"),
         WEB_ADMIN_PASSWORD=os.getenv("WEB_ADMIN_PASSWORD"),
         SECRET_KEY=os.getenv("WEB_SESSION_SECRET"),
@@ -93,9 +85,10 @@ def create_app(
     app.extensions["configuration_writer"] = SQLiteConfigurationWriter(
         app.config["DATABASE_PATH"]
     )
-    app.extensions["dashboard_assembler"] = DashboardAssembler(reader, app.config["STALE_AFTER"])
     app.extensions["overview_assembler"] = OverviewAssembler(reader, app.config["STALE_AFTER"])
-    app.extensions["device_health_assembler"] = DeviceHealthAssembler(reader, app.config["STALE_AFTER"])
+    app.extensions["instrument_health_assembler"] = InstrumentHealthAssembler(
+        reader, app.config["STALE_AFTER"]
+    )
     app.extensions["systemd_status_reader"] = systemd_status_reader or SystemdStatusReader()
     register_error_handlers(app)
 
@@ -179,87 +172,26 @@ def create_app(
             abort(404)
         return redirect(url_for("dashboard"), code=303)
 
-    @app.post("/configuration/devices/<device_id>")
-    def update_device_metadata(device_id: str) -> Response | WerkzeugResponse:
+    @app.post("/configuration/instruments/<instrument_id>")
+    def update_instrument_metadata(instrument_id: str) -> Response | WerkzeugResponse:
         _require_operator()
         _validate_csrf_token()
         display_name, location_id = _metadata_form()
-        if not _configuration_writer().set_device_metadata(
-            device_id, display_name, location_id
+        if not _configuration_writer().set_instrument_metadata(
+            instrument_id, display_name, location_id
         ):
             abort(404)
         return redirect(url_for("dashboard"), code=303)
-
-    @app.get("/streams")
-    def streams() -> Response:
-        choice = resolve_unit(
-            request.args.get("unit"),
-            request.cookies.get(UNIT_COOKIE),
-            app.config["DEFAULT_UNIT_SYSTEM"],
-        )
-        view = _dashboard_assembler().assemble(
-            request.args.get("sensor_id"),
-            request.args.get("property"),
-            choice.system,
-        )
-        response = make_response(render_template("dashboard.html", view=view))
-        response.vary.add("Cookie")
-        if choice.from_query:
-            response.set_cookie(
-                UNIT_COOKIE,
-                choice.system.code,
-                max_age=UNIT_COOKIE_MAX_AGE,
-                samesite="Lax",
-                httponly=True,
-            )
-        return response
 
     @app.get("/operations")
     def operations() -> Response:
         return make_response(
             render_template(
                 "health.html",
-                devices=_device_health_assembler().assemble(),
+                instruments=_instrument_health_assembler().assemble(),
                 units=_systemd_status_reader().statuses(),
             )
         )
-
-    @app.get("/api/readings")
-    def latest_readings() -> Any:
-        return jsonify(
-            [MeasurementAssembler.stored_to_json(item) for item in _reader().latest()]
-        )
-
-    @app.get("/api/series/<sensor_id>")
-    def sensor_series(sensor_id: str) -> Any:
-        sensor_type = _reader().sensor_type(sensor_id)
-        if sensor_type is None:
-            abort(404)
-        definition = get_sensor_definition(sensor_type)
-        property_key = request.args.get("property")
-        property_definition = next(
-            (item for item in definition.properties if item.key == property_key),
-            None,
-        )
-        if property_definition is None:
-            abort(404)
-        history = _reader().series(
-            sensor_id,
-            property_definition.property_id,
-            _thirty_days_ago(),
-        )
-        return jsonify(
-            sensor_id=sensor_id,
-            property_id=property_definition.property_id,
-            unit=property_definition.si_unit,
-            measurements=[
-                MeasurementAssembler.to_json(item.measurement) for item in history
-            ],
-        )
-
-    @app.get("/api/sensor-types")
-    def sensor_types() -> Any:
-        return jsonify(SensorAssembler.catalog_to_json())
 
     return app
 
@@ -312,25 +244,19 @@ def _configuration_writer() -> ConfigurationWriter:
     )
 
 
-def _reader() -> MeasurementReader:
-    return cast(MeasurementReader, current_app.extensions["record_reader"])
-
-
-def _dashboard_assembler() -> DashboardAssembler:
-    return cast(DashboardAssembler, current_app.extensions["dashboard_assembler"])
+def _reader() -> RecordReader:
+    return cast(RecordReader, current_app.extensions["record_reader"])
 
 
 def _overview_assembler() -> OverviewAssembler:
     return cast(OverviewAssembler, current_app.extensions["overview_assembler"])
 
 
-def _device_health_assembler() -> DeviceHealthAssembler:
-    return cast(DeviceHealthAssembler, current_app.extensions["device_health_assembler"])
+def _instrument_health_assembler() -> InstrumentHealthAssembler:
+    return cast(
+        InstrumentHealthAssembler, current_app.extensions["instrument_health_assembler"]
+    )
 
 
 def _systemd_status_reader() -> SystemdStatusProvider:
     return cast(SystemdStatusProvider, current_app.extensions["systemd_status_reader"])
-
-
-def _thirty_days_ago() -> datetime:
-    return datetime.now(timezone.utc) - timedelta(days=30)

@@ -6,7 +6,7 @@
 #include <set>
 #include <utility>
 
-namespace weather_station {
+namespace data_acquisition {
 namespace {
 
 bool readString(JsonVariantConst value, std::string& output, std::size_t maxLength) {
@@ -29,26 +29,26 @@ bool exactKeys(JsonObjectConst object, std::size_t size) {
 
 }  // namespace
 
-bool encodeEnrollmentRequest(const std::string& deviceId,
-                            const std::vector<SensorDefinition>& manifest,
+bool encodeEnrollmentRequest(const std::string& nodeId,
+                            const std::vector<InstrumentDefinition>& manifest,
                             std::string& json) {
   json.clear();
-  if (!isValidIdentifier(deviceId) || !isValidManifest(manifest)) return false;
+  if (!isValidIdentifier(nodeId) || !isValidManifest(manifest)) return false;
 
   JsonDocument document;
-  document["device_id"] = deviceId;
-  JsonArray sensors = document["sensors"].to<JsonArray>();
-  for (const SensorDefinition& sensor : manifest) {
-    JsonObject entry = sensors.add<JsonObject>();
-    entry["sensor_key"] = sensor.key;
-    entry["sensor_type"] = sensor.type;
+  document["node_id"] = nodeId;
+  JsonArray instruments = document["instruments"].to<JsonArray>();
+  for (const InstrumentDefinition& instrument : manifest) {
+    JsonObject entry = instruments.add<JsonObject>();
+    entry["instrument_key"] = instrument.instrumentKey;
+    entry["instrument_type"] = instrument.instrumentType;
   }
   return serializeDocument(document, json);
 }
 
-bool decodeEnrollmentResponse(const std::string& json, const std::string& deviceId,
-                              const std::vector<SensorDefinition>& manifest,
-                              DeviceProfile& profile) {
+bool decodeEnrollmentResponse(const std::string& json, const std::string& nodeId,
+                              const std::vector<InstrumentDefinition>& manifest,
+                              NodeProfile& profile) {
   if (json.empty() || json.size() > kMaxRequestBytes || !isValidManifest(manifest)) {
     return false;
   }
@@ -58,93 +58,93 @@ bool decodeEnrollmentResponse(const std::string& json, const std::string& device
   JsonObjectConst root = document.as<JsonObjectConst>();
   if (!exactKeys(root, 3)) return false;
 
-  DeviceProfile parsed;
-  if (!readString(root["device_id"], parsed.deviceId, 128) ||
+  NodeProfile parsed;
+  if (!readString(root["node_id"], parsed.nodeId, 128) ||
       !readString(root["credential"], parsed.credential, 256) ||
-      parsed.deviceId != deviceId) {
+      parsed.nodeId != nodeId) {
     return false;
   }
-  JsonArrayConst sensors = root["sensors"].as<JsonArrayConst>();
-  if (sensors.isNull() || sensors.size() != manifest.size()) return false;
+  JsonArrayConst instruments = root["instruments"].as<JsonArrayConst>();
+  if (instruments.isNull() || instruments.size() != manifest.size()) return false;
 
   std::set<std::string> seenKeys;
-  for (JsonObjectConst entry : sensors) {
+  for (JsonObjectConst entry : instruments) {
     if (!exactKeys(entry, 2)) return false;
-    SensorBinding binding;
-    if (!readString(entry["sensor_key"], binding.key, 128) ||
-        !readString(entry["sensor_id"], binding.sensorId, 128) ||
-        !seenKeys.insert(binding.key).second) {
+    InstrumentBinding binding;
+    if (!readString(entry["instrument_key"], binding.instrumentKey, 128) ||
+        !readString(entry["instrument_id"], binding.instrumentId, 128) ||
+        !seenKeys.insert(binding.instrumentKey).second) {
       return false;
     }
-    parsed.sensors.push_back(std::move(binding));
+    parsed.instruments.push_back(std::move(binding));
   }
-  if (!isValidDeviceProfile(parsed, deviceId, manifest)) return false;
+  if (!isValidNodeProfile(parsed, nodeId, manifest)) return false;
   profile = std::move(parsed);
   return true;
 }
 
-bool encodeDeviceProfile(const DeviceProfile& profile,
-                        const std::vector<SensorDefinition>& manifest,
+bool encodeNodeProfile(const NodeProfile& profile,
+                        const std::vector<InstrumentDefinition>& manifest,
                         std::string& json) {
   json.clear();
-  if (!isValidDeviceProfile(profile, profile.deviceId, manifest)) return false;
+  if (!isValidNodeProfile(profile, profile.nodeId, manifest)) return false;
 
   JsonDocument document;
-  document["device_id"] = profile.deviceId;
+  document["node_id"] = profile.nodeId;
   document["credential"] = profile.credential;
-  JsonArray sensors = document["sensors"].to<JsonArray>();
-  for (const SensorBinding& binding : profile.sensors) {
-    JsonObject entry = sensors.add<JsonObject>();
-    entry["sensor_key"] = binding.key;
-    entry["sensor_id"] = binding.sensorId;
+  JsonArray instruments = document["instruments"].to<JsonArray>();
+  for (const InstrumentBinding& binding : profile.instruments) {
+    JsonObject entry = instruments.add<JsonObject>();
+    entry["instrument_key"] = binding.instrumentKey;
+    entry["instrument_id"] = binding.instrumentId;
   }
   return serializeDocument(document, json);
 }
 
-bool decodeDeviceProfile(const std::string& json, const std::string& deviceId,
-                         const std::vector<SensorDefinition>& manifest,
-                         DeviceProfile& profile) {
-  return decodeEnrollmentResponse(json, deviceId, manifest, profile);
+bool decodeNodeProfile(const std::string& json, const std::string& nodeId,
+                         const std::vector<InstrumentDefinition>& manifest,
+                         NodeProfile& profile) {
+  return decodeEnrollmentResponse(json, nodeId, manifest, profile);
 }
 
-bool encodeTelemetryPayload(const std::vector<SensorBatch>& measurements,
+bool encodeTelemetryPayload(const std::vector<InstrumentBatch>& observations,
                             std::string& json) {
   json.clear();
-  if (measurements.empty() || measurements.size() > kMaxSensorsPerDevice) return false;
+  if (observations.empty() || observations.size() > kMaxInstrumentsPerNode) return false;
 
   JsonDocument document;
-  JsonArray sensors = document["sensors"].to<JsonArray>();
-  std::set<std::string> sensorIds;
-  std::set<std::string> measurementIds;
-  std::size_t measurementCount = 0;
-  for (const SensorBatch& batch : measurements) {
-    if (!isValidIdentifier(batch.sensorId) || batch.measurements.empty() ||
-        !sensorIds.insert(batch.sensorId).second) {
+  JsonArray instruments = document["instruments"].to<JsonArray>();
+  std::set<std::string> instrumentIds;
+  std::set<std::string> observationIds;
+  std::size_t observationCount = 0;
+  for (const InstrumentBatch& batch : observations) {
+    if (!isValidIdentifier(batch.instrumentId) || batch.observations.empty() ||
+        !instrumentIds.insert(batch.instrumentId).second) {
       return false;
     }
 
-    JsonObject sensor = sensors.add<JsonObject>();
-    sensor["sensor_id"] = batch.sensorId;
-    JsonArray readings = sensor["measurements"].to<JsonArray>();
-    for (const Measurement& measurement : batch.measurements) {
-      if (++measurementCount > kMaxMeasurementsPerRequest ||
-          !isValidUuidV4(measurement.id) ||
-          !measurementIds.insert(measurement.id).second ||
-          !isValidUtcTimestamp(measurement.observedAt) ||
-          !isValidIdentifier(measurement.name) ||
-          !isValidIdentifier(measurement.unit, 32) || !std::isfinite(measurement.value)) {
+    JsonObject instrument = instruments.add<JsonObject>();
+    instrument["instrument_id"] = batch.instrumentId;
+    JsonArray observations = instrument["observations"].to<JsonArray>();
+    for (const Observation& observation : batch.observations) {
+      if (++observationCount > kMaxObservationsPerRequest ||
+          !isValidUuidV4(observation.id) ||
+          !observationIds.insert(observation.id).second ||
+          !isValidUtcTimestamp(observation.observedAt) ||
+          !isValidIdentifier(observation.streamKey) ||
+          !isValidIdentifier(observation.unit, 32) || !std::isfinite(observation.value)) {
         return false;
       }
 
-      JsonObject reading = readings.add<JsonObject>();
-      reading["id"] = measurement.id;
-      reading["observed_at"] = measurement.observedAt;
-      reading["n"] = measurement.name;
-      reading["u"] = measurement.unit;
-      reading["v"] = measurement.value;
+      JsonObject entry = observations.add<JsonObject>();
+      entry["id"] = observation.id;
+      entry["observed_at"] = observation.observedAt;
+      entry["n"] = observation.streamKey;
+      entry["u"] = observation.unit;
+      entry["v"] = observation.value;
     }
   }
   return serializeDocument(document, json);
 }
 
-}  // namespace weather_station
+}  // namespace data_acquisition

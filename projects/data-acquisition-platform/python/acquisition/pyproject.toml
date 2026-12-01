@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "data-acquisition-acquisition"
 version = "0.1.0"
-description = "Local device acquisition, observation validation, and remote node ingestion"
+description = "Local instrument acquisition, observation validation, and remote node ingestion"
 requires-python = ">=3.12"
 dependencies = [
     "data-acquisition-shared",
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-data-acquisition-devices = "data_acquisition.acquisition.device_admin:main"
+data-acquisition-registry = "data_acquisition.acquisition.registry_admin:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -2,37 +2,37 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from data_acquisition.shared.contracts import RecordReader
-from data_acquisition.shared.records import DeviceInfo
+from data_acquisition.shared.records import InstrumentInfo
 
 
 @dataclass(frozen=True)
-class DeviceHealth:
-    record: DeviceInfo
+class InstrumentHealth:
+    record: InstrumentInfo
     status: str
 
 
-class DeviceHealthAssembler:
+class InstrumentHealthAssembler:
     def __init__(self, reader: RecordReader, stale_after: timedelta) -> None:
         self._reader = reader
         self._stale_after = stale_after
 
-    def assemble(self, now: datetime | None = None) -> tuple[DeviceHealth, ...]:
+    def assemble(self, now: datetime | None = None) -> tuple[InstrumentHealth, ...]:
         current_time = now or datetime.now(timezone.utc)
-        devices = sorted(
-            self._reader.devices(),
-            key=lambda item: (item.location_id, item.device_type, item.device_id),
+        instruments = sorted(
+            self._reader.instruments(),
+            key=lambda item: (item.location_id, item.instrument_type, item.instrument_id),
         )
         return tuple(
-            DeviceHealth(device, _status(device, current_time, self._stale_after))
-            for device in devices
+            InstrumentHealth(instrument, _status(instrument, current_time, self._stale_after))
+            for instrument in instruments
         )
 
 
-def _status(device: DeviceInfo, now: datetime, stale_after: timedelta) -> str:
-    if not device.enabled:
+def _status(instrument: InstrumentInfo, now: datetime, stale_after: timedelta) -> str:
+    if not instrument.enabled:
         return "Disabled"
-    if device.last_observed_at is None:
+    if instrument.last_observed_at is None:
         return "No observations"
-    if now - device.last_observed_at > stale_after:
+    if now - instrument.last_observed_at > stale_after:
         return "Stale"
     return "Reporting"

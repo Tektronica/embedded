@@ -1,57 +1,71 @@
 import logging
 from dataclasses import dataclass
 
-from data_acquisition.acquisition.config import LocalSensorConfig
-from data_acquisition.acquisition.sources.local.contracts import LocalSensor
-from data_acquisition.acquisition.sources.local.factory import SensorFactory
-from data_acquisition.acquisition.errors import InvalidSensorConfiguration, SensorUnavailable
-from data_acquisition.shared.measurements import Measurement
+from data_acquisition.acquisition.config import LocalInstrumentConfig
+from data_acquisition.acquisition.sources.local.contracts import LocalInstrument
+from data_acquisition.acquisition.sources.local.factory import InstrumentFactory
+from data_acquisition.acquisition.errors import InvalidInstrumentConfiguration, InstrumentUnavailable
+from data_acquisition.shared.records import ObservationRecord
 
 
 @dataclass(frozen=True)
-class DetectedSensor:
-    sensor: LocalSensor
-    first_reading: list[Measurement]
+class DetectedInstrument:
+    instrument: LocalInstrument
+    first_reading: list[ObservationRecord]
     location_id: str | None = None
     display_name: str | None = None
 
 
-class SensorDetector:
-    """Builds each configured sensor and keeps only the ones that answer a first read.
+class InstrumentDetector:
+    """Builds each configured instrument and keeps only the ones that answer a first read.
 
-    A sensor that isn't plugged in fails to build or to read, gets logged as not detected, and is
-    left out entirely. A configuration mistake, such as an unknown model or option, still raises.
+    An instrument that isn't connected or can't be read gets logged and is left out. A
+    configuration mistake, such as an unknown adapter or option, still raises.
     """
 
-    def __init__(self, factory: SensorFactory) -> None:
+    def __init__(self, factory: InstrumentFactory) -> None:
         self._factory = factory
 
-    def detect(self, configs: list[LocalSensorConfig]) -> list[DetectedSensor]:
-        detected: list[DetectedSensor] = []
+    def detect(self, configs: list[LocalInstrumentConfig]) -> list[DetectedInstrument]:
+        detected: list[DetectedInstrument] = []
         for config in configs:
-            sensor: LocalSensor | None = None
+            instrument: LocalInstrument | None = None
             try:
-                sensor = self._factory.build(config)
+                instrument = self._factory.build(config)
+                if instrument.instrument_type != config.instrument_type:
+                    _close_quietly(instrument)
+                    raise InvalidInstrumentConfiguration(
+                        f"Instrument {config.instrument_id!r} adapter {config.adapter!r} "
+                        f"produces type {instrument.instrument_type!r}, not "
+                        f"{config.instrument_type!r}"
+                    )
                 detected.append(
-                    DetectedSensor(
-                        sensor,
-                        sensor.read(),
+                    DetectedInstrument(
+                        instrument,
+                        instrument.read(),
                         config.location_id,
                         config.display_name,
                     )
                 )
-                logging.info("Detected %s (%s)", config.sensor_id, config.model)
-            except InvalidSensorConfiguration:
+                logging.info(
+                    "Detected %s (%s)", config.instrument_id, config.adapter
+                )
+            except InvalidInstrumentConfiguration:
                 raise
-            except (SensorUnavailable, OSError, RuntimeError) as error:
-                logging.warning("Not detected: %s (%s): %s", config.sensor_id, config.model, error)
-                if sensor is not None:
-                    _close_quietly(sensor)
+            except (InstrumentUnavailable, OSError, RuntimeError) as error:
+                logging.warning(
+                    "Not detected: %s (%s): %s",
+                    config.instrument_id,
+                    config.adapter,
+                    error,
+                )
+                if instrument is not None:
+                    _close_quietly(instrument)
         return detected
 
 
-def _close_quietly(sensor: LocalSensor) -> None:
+def _close_quietly(instrument: LocalInstrument) -> None:
     try:
-        sensor.close()
+        instrument.close()
     except Exception:
-        logging.exception("Closing %s failed", sensor.sensor_id)
+        logging.exception("Closing %s failed", instrument.instrument_id)

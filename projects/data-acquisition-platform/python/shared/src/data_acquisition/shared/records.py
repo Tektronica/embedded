@@ -5,15 +5,20 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_core import PydanticCustomError
 
+LOCAL_NODE_ID = "local:rpi-station"
 
-class StreamDefinition(BaseModel):
+
+class StreamSpecification(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    device_id: str = Field(min_length=1)
     stream_key: str = Field(min_length=1)
     value_type: Literal["number", "string", "boolean", "json"]
     unit: str = ""
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class StreamDefinition(StreamSpecification):
+    instrument_id: str = Field(min_length=1)
 
 
 class NodeInfo(BaseModel):
@@ -25,17 +30,17 @@ class NodeInfo(BaseModel):
     display_name: str | None
     location_id: str
     last_contact_at: datetime | None
-    device_count: int
+    instrument_count: int
 
 
-class DeviceInfo(BaseModel):
+class InstrumentInfo(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    device_id: str
+    instrument_id: str
     node_id: str
     source: Literal["local", "remote"]
-    device_type: str
-    device_key: str | None
+    instrument_type: str
+    instrument_key: str | None
     display_name: str | None
     location_id: str
     enabled: bool
@@ -48,7 +53,7 @@ class ObservationRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: UUID = Field(default_factory=uuid4)
-    device_id: str = Field(min_length=1)
+    instrument_id: str = Field(min_length=1)
     stream_key: str = Field(min_length=1)
     observed_at: datetime
     received_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -73,7 +78,7 @@ class EventRecord(BaseModel):
     received_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     payload: JsonValue = Field(default_factory=dict)
     node_id: str | None = None
-    device_id: str | None = None
+    instrument_id: str | None = None
     schema_version: int = Field(default=1, ge=1)
 
     @field_validator("occurred_at", "received_at")
@@ -93,7 +98,7 @@ class ArtifactRecord(BaseModel):
     observed_at: datetime
     received_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     node_id: str | None = None
-    device_id: str | None = None
+    instrument_id: str | None = None
     stream_key: str | None = None
     checksum_sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
     size_bytes: int | None = Field(default=None, ge=0)

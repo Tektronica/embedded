@@ -2,8 +2,9 @@ import threading
 import time
 from datetime import datetime, timezone
 from gpiozero import Button
-from data_acquisition.shared.measurements import Measurement, make_measurement
-from data_acquisition.shared.registry import (
+from data_acquisition.shared.records import ObservationRecord
+from data_acquisition.acquisition.sources.local.observations import make_observation
+from data_acquisition.acquisition.catalog import (
     RAINFALL_ACCUMULATION,
     RAINFALL_RATE,
     WIND_GUST,
@@ -14,16 +15,16 @@ from data_acquisition.shared.registry import (
 class PulseAnemometer:
     """Generic reed/Hall pulse anemometer. Set m/s per pulse per second from its datasheet."""
 
-    sensor_type = "wind"
+    instrument_type = "wind"
 
     def __init__(
         self,
         gpio_pin: int = 17,
-        sensor_id: str = "wind-speed",
+        instrument_id: str = "wind-speed",
         meters_per_second_per_hz: float = 2.4,
         gust_window_seconds: int = 300,
     ):
-        self.sensor_id = sensor_id
+        self.instrument_id = instrument_id
         self.factor = meters_per_second_per_hz
         self.gust_window_seconds = gust_window_seconds
         self._lock = threading.Lock()
@@ -37,7 +38,7 @@ class PulseAnemometer:
         with self._lock:
             self._pulses += 1
 
-    def read(self) -> list[Measurement]:
+    def read(self) -> list[ObservationRecord]:
         now = time.monotonic()
         elapsed = max(now - self._last_read, 0.001)
         with self._lock:
@@ -52,18 +53,18 @@ class PulseAnemometer:
         gust = max((s for _, s in self._samples), default=speed)
         timestamp = datetime.now(timezone.utc)
         return [
-            make_measurement(
-                self.sensor_id,
-                self.sensor_type,
-                WIND_SPEED.property_id,
+            make_observation(
+                self.instrument_id,
+                self.instrument_type,
+                WIND_SPEED.key,
                 speed,
                 WIND_SPEED.si_unit,
                 timestamp,
             ),
-            make_measurement(
-                self.sensor_id,
-                self.sensor_type,
-                WIND_GUST.property_id,
+            make_observation(
+                self.instrument_id,
+                self.instrument_type,
+                WIND_GUST.key,
                 gust,
                 WIND_GUST.si_unit,
                 timestamp,
@@ -77,15 +78,15 @@ class PulseAnemometer:
 class TippingBucketRainGauge:
     """Generic reed-switch tipping bucket; set mm_per_tip from gauge calibration."""
 
-    sensor_type = "rainfall"
+    instrument_type = "rainfall"
 
     def __init__(
         self,
         gpio_pin: int = 27,
-        sensor_id: str = "rainfall",
+        instrument_id: str = "rainfall",
         mm_per_tip: float = 0.2794,
     ):
-        self.sensor_id = sensor_id
+        self.instrument_id = instrument_id
         self.mm_per_tip = mm_per_tip
         self._lock = threading.Lock()
         self._tips = 0
@@ -99,7 +100,7 @@ class TippingBucketRainGauge:
             self._tips += 1
             self._total_mm += self.mm_per_tip
 
-    def read(self) -> list[Measurement]:
+    def read(self) -> list[ObservationRecord]:
         now = time.monotonic()
         elapsed_hours = max((now - self._last_read) / 3600.0, 1e-9)
         with self._lock:
@@ -110,18 +111,18 @@ class TippingBucketRainGauge:
         rate_m_per_second = tips * self.mm_per_tip / elapsed_hours / 3_600_000
         timestamp = datetime.now(timezone.utc)
         return [
-            make_measurement(
-                self.sensor_id,
-                self.sensor_type,
-                RAINFALL_ACCUMULATION.property_id,
+            make_observation(
+                self.instrument_id,
+                self.instrument_type,
+                RAINFALL_ACCUMULATION.key,
                 total / 1000,
                 RAINFALL_ACCUMULATION.si_unit,
                 timestamp,
             ),
-            make_measurement(
-                self.sensor_id,
-                self.sensor_type,
-                RAINFALL_RATE.property_id,
+            make_observation(
+                self.instrument_id,
+                self.instrument_type,
+                RAINFALL_RATE.key,
                 rate_m_per_second,
                 RAINFALL_RATE.si_unit,
                 timestamp,

@@ -10,7 +10,7 @@
 
 #include "StationConfig.h"
 #include "core/Protocol.h"
-#include "core/WeatherStation.h"
+#include "core/AcquisitionNode.h"
 #include "esp32/Adapters.h"
 
 namespace {
@@ -19,12 +19,12 @@ constexpr std::uint32_t kSampleIntervalMs = 60000;
 constexpr std::uint32_t kRetryDelayMs = 10000;
 constexpr std::uint32_t kWifiRetryDelayMs = 5000;
 
-std::unique_ptr<weather_station::Am2302Source> sensor;
-std::unique_ptr<weather_station::PreferencesProfileStore> profileStore;
-std::unique_ptr<weather_station::PiHttpApi> remoteApi;
-std::unique_ptr<weather_station::WeatherStation> station;
-weather_station::Esp32UtcClock utcClock;
-weather_station::Esp32UuidGenerator uuidGenerator;
+std::unique_ptr<data_acquisition::Am2302Source> sensor;
+std::unique_ptr<data_acquisition::PreferencesProfileStore> profileStore;
+std::unique_ptr<data_acquisition::PiHttpApi> remoteApi;
+std::unique_ptr<data_acquisition::AcquisitionNode> node;
+data_acquisition::Esp32UtcClock utcClock;
+data_acquisition::Esp32UuidGenerator uuidGenerator;
 std::uint32_t lastWifiAttemptMs = 0;
 bool missingWifiConfigurationReported = false;
 
@@ -32,20 +32,20 @@ bool hasWifiConfiguration() {
   return WEATHER_WIFI_SSID[0] != '\0' && WEATHER_WIFI_PASSWORD[0] != '\0';
 }
 
-void buildStation() {
-  const std::string deviceId =
-      weather_station::formatDeviceId(ESP.getEfuseMac());
-  sensor = std::make_unique<weather_station::Am2302Source>(WEATHER_AM2302_PIN);
-  std::vector<weather_station::SensorSource*> sensors{sensor.get()};
-  std::vector<weather_station::SensorDefinition> manifest;
+void buildNode() {
+  const std::string nodeId =
+      data_acquisition::formatNodeId(ESP.getEfuseMac());
+  sensor = std::make_unique<data_acquisition::Am2302Source>(WEATHER_AM2302_PIN);
+  std::vector<data_acquisition::InstrumentSource*> instruments{sensor.get()};
+  std::vector<data_acquisition::InstrumentDefinition> manifest;
   manifest.push_back(sensor->definition());
 
-  profileStore = std::make_unique<weather_station::PreferencesProfileStore>(
-      deviceId, manifest);
-  remoteApi = std::make_unique<weather_station::PiHttpApi>(
+  profileStore = std::make_unique<data_acquisition::PreferencesProfileStore>(
+      nodeId, manifest);
+  remoteApi = std::make_unique<data_acquisition::PiHttpApi>(
       WEATHER_INGESTION_BASE_URL);
-  station = std::make_unique<weather_station::WeatherStation>(
-      deviceId, WEATHER_STATION_PAIRING_TOKEN, std::move(sensors),
+  node = std::make_unique<data_acquisition::AcquisitionNode>(
+      nodeId, ACQUISITION_PAIRING_TOKEN, std::move(instruments),
       *profileStore, *remoteApi, utcClock, uuidGenerator);
 }
 
@@ -54,11 +54,11 @@ void buildStation() {
 void setup() {
   Serial.begin(115200);
   if (!hasWifiConfiguration()) {
-    Serial.println("Configure Wi-Fi in the ignored weather_station_secrets.h file.");
+    Serial.println("Configure Wi-Fi in the ignored data_acquisition_secrets.h file.");
     return;
   }
 
-  buildStation();
+  buildNode();
   WiFi.mode(WIFI_STA);
   WiFi.begin(WEATHER_WIFI_SSID, WEATHER_WIFI_PASSWORD);
   lastWifiAttemptMs = millis();
@@ -84,8 +84,8 @@ void loop() {
     return;
   }
 
-  if (!station->begin()) {
-    Serial.println("Device enrollment or stored profile validation failed.");
+  if (!node->begin()) {
+    Serial.println("Node enrollment or stored profile validation failed.");
     delay(kRetryDelayMs);
     return;
   }
@@ -97,10 +97,10 @@ void loop() {
     return;
   }
 
-  if (station->tick()) {
-    Serial.println("Telemetry accepted by the Raspberry Pi.");
-  } else if (station->hasPendingMeasurements()) {
-    Serial.println("Telemetry was not accepted; the same measurement IDs will be retried.");
+  if (node->tick()) {
+    Serial.println("Observations accepted by the Raspberry Pi.");
+  } else if (node->hasPendingObservations()) {
+    Serial.println("Telemetry was not accepted; the same observation IDs will be retried.");
   } else {
     Serial.println("No valid sensor readings are ready to send.");
   }

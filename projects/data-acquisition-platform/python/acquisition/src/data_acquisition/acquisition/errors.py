@@ -1,36 +1,36 @@
 from data_acquisition.shared.errors import PlatformError
 
 
-class InvalidSensorId(PlatformError):
-    code = "invalid_sensor_id"
+class InvalidInstrumentId(PlatformError):
+    code = "invalid_instrument_id"
 
 
-class InvalidDeviceId(PlatformError):
-    code = "invalid_device_id"
+class InvalidNodeId(PlatformError):
+    code = "invalid_node_id"
 
 
-class InvalidSensorKey(PlatformError):
-    code = "invalid_sensor_key"
+class InvalidInstrumentKey(PlatformError):
+    code = "invalid_instrument_key"
 
 
 class InvalidLocationId(PlatformError):
     code = "invalid_location_id"
 
 
-class InvalidSensorConfiguration(PlatformError):
-    code = "invalid_sensor_configuration"
+class InvalidInstrumentConfiguration(PlatformError):
+    code = "invalid_instrument_configuration"
 
 
-class SensorUnavailable(PlatformError):
-    code = "sensor_unavailable"
+class InstrumentUnavailable(PlatformError):
+    code = "instrument_unavailable"
 
 
-class SensorReadError(PlatformError):
-    code = "sensor_read_error"
+class InstrumentReadError(PlatformError):
+    code = "instrument_read_error"
 
 
-class SensorNotRegistered(PlatformError):
-    code = "sensor_not_registered"
+class InstrumentNotRegistered(PlatformError):
+    code = "instrument_not_registered"
 
 
 class InvalidAcquisitionConfiguration(PlatformError):
@@ -41,5 +41,5 @@ class InvalidIngestionConfiguration(PlatformError):
     code = "invalid_ingestion_configuration"
 
 
-class NoSensorsDetected(PlatformError):
-    code = "no_sensors_detected"
+class NoInstrumentsDetected(PlatformError):
+    code = "no_instruments_detected"

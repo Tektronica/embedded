@@ -54,7 +54,7 @@ def _parse_state(document: Any) -> AlarmState:
     stale = document["stale"]
     if not isinstance(thresholds, dict) or not isinstance(stale, list):
         raise InvalidAlarmState("Alarm state 'thresholds' must be an object and 'stale' an array")
-    if not all(isinstance(sensor, str) for sensor in stale):
+    if not all(isinstance(instrument_id, str) for instrument_id in stale):
         raise InvalidAlarmState("Alarm state 'stale' must hold strings")
     parsed: dict[str, frozenset[str]] = {}
     for key, sides in thresholds.items():

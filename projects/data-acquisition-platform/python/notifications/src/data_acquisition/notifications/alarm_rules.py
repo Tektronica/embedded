@@ -3,25 +3,21 @@ from dataclasses import dataclass
 from typing import Any
 
 from data_acquisition.notifications.errors import InvalidAlarmConfiguration
-from data_acquisition.shared.registry import SENSOR_DEFINITIONS
 
-ALARM_KEYS = frozenset({"sensor", "property", "above", "below", "hysteresis"})
-KNOWN_PROPERTY_KEYS = frozenset(
-    item.key for definition in SENSOR_DEFINITIONS.values() for item in definition.properties
-)
+ALARM_KEYS = frozenset({"instrument_id", "stream_key", "above", "below", "hysteresis"})
 
 
 @dataclass(frozen=True)
 class AlarmRule:
-    sensor: str
-    property_key: str
+    instrument_id: str
+    stream_key: str
     above: float | None
     below: float | None
     hysteresis: float
 
     @property
     def key(self) -> str:
-        return f"{self.sensor}/{self.property_key}"
+        return f"{self.instrument_id}/{self.stream_key}"
 
 
 def read_alarm_rules(document: dict[str, Any]) -> list[AlarmRule]:
@@ -44,10 +40,8 @@ def _read_rule(index: int, entry: Any) -> AlarmRule:
     unknown = set(entry) - ALARM_KEYS
     if unknown:
         raise InvalidAlarmConfiguration(f"Config key '{name}' has unknown keys: {', '.join(sorted(unknown))}")
-    sensor = _read_text(entry, name, "sensor")
-    property_key = _read_text(entry, name, "property")
-    if property_key not in KNOWN_PROPERTY_KEYS:
-        raise InvalidAlarmConfiguration(f"Config key '{name}.property' is not a known property: {property_key}")
+    instrument_id = _read_text(entry, name, "instrument_id")
+    stream_key = _read_text(entry, name, "stream_key")
     above = _read_optional_number(entry, name, "above")
     below = _read_optional_number(entry, name, "below")
     if above is None and below is None:
@@ -59,13 +53,15 @@ def _read_rule(index: int, entry: Any) -> AlarmRule:
         raise InvalidAlarmConfiguration(
             f"Config key '{name}' needs 'above' minus 'below' to exceed twice 'hysteresis'"
         )
-    return AlarmRule(sensor, property_key, above, below, hysteresis)
+    return AlarmRule(instrument_id, stream_key, above, below, hysteresis)
 
 
 def _read_text(entry: dict[str, Any], name: str, key: str) -> str:
     value = entry.get(key)
-    if not isinstance(value, str) or not value:
-        raise InvalidAlarmConfiguration(f"Config key '{name}.{key}' must be a non-empty string")
+    if not isinstance(value, str) or not 1 <= len(value) <= 128 or value != value.strip():
+        raise InvalidAlarmConfiguration(
+            f"Config key '{name}.{key}' must be 1 to 128 characters with no surrounding whitespace"
+        )
     return value
 
 

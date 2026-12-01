@@ -1,7 +1,7 @@
 #pragma once
 
-#if __has_include("weather_station_secrets.h")
-#include "weather_station_secrets.h"
+#if __has_include("data_acquisition_secrets.h")
+#include "data_acquisition_secrets.h"
 #endif
 
 #ifndef WEATHER_WIFI_SSID
@@ -12,8 +12,8 @@
 #define WEATHER_WIFI_PASSWORD ""
 #endif
 
-#ifndef WEATHER_STATION_PAIRING_TOKEN
-#define WEATHER_STATION_PAIRING_TOKEN ""
+#ifndef ACQUISITION_PAIRING_TOKEN
+#define ACQUISITION_PAIRING_TOKEN ""
 #endif
 
 #ifndef WEATHER_INGESTION_BASE_URL

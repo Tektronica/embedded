@@ -5,21 +5,21 @@
 
 #include "Protocol.h"
 
-namespace weather_station {
+namespace data_acquisition {
 
-bool encodeEnrollmentRequest(const std::string& deviceId,
-                            const std::vector<SensorDefinition>& manifest,
+bool encodeEnrollmentRequest(const std::string& nodeId,
+                            const std::vector<InstrumentDefinition>& manifest,
                             std::string& json);
-bool decodeEnrollmentResponse(const std::string& json, const std::string& deviceId,
-                              const std::vector<SensorDefinition>& manifest,
-                              DeviceProfile& profile);
-bool encodeDeviceProfile(const DeviceProfile& profile,
-                         const std::vector<SensorDefinition>& manifest,
+bool decodeEnrollmentResponse(const std::string& json, const std::string& nodeId,
+                              const std::vector<InstrumentDefinition>& manifest,
+                              NodeProfile& profile);
+bool encodeNodeProfile(const NodeProfile& profile,
+                         const std::vector<InstrumentDefinition>& manifest,
                          std::string& json);
-bool decodeDeviceProfile(const std::string& json, const std::string& deviceId,
-                         const std::vector<SensorDefinition>& manifest,
-                         DeviceProfile& profile);
-bool encodeTelemetryPayload(const std::vector<SensorBatch>& measurements,
+bool decodeNodeProfile(const std::string& json, const std::string& nodeId,
+                         const std::vector<InstrumentDefinition>& manifest,
+                         NodeProfile& profile);
+bool encodeTelemetryPayload(const std::vector<InstrumentBatch>& observations,
                             std::string& json);
 
-}  // namespace weather_station
+}  // namespace data_acquisition

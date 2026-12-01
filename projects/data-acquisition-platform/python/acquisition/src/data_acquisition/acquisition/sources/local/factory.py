@@ -3,11 +3,11 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
-from data_acquisition.acquisition.config import LocalSensorConfig
-from data_acquisition.acquisition.sources.local.contracts import LocalSensor
-from data_acquisition.acquisition.errors import InvalidSensorConfiguration
+from data_acquisition.acquisition.config import LocalInstrumentConfig
+from data_acquisition.acquisition.sources.local.contracts import LocalInstrument
+from data_acquisition.acquisition.errors import InvalidInstrumentConfiguration
 
-Builder = Callable[[str, dict[str, Any], "SensorFactory"], LocalSensor]
+Builder = Callable[[str, dict[str, Any], "InstrumentFactory"], LocalInstrument]
 
 
 @dataclass(frozen=True)
@@ -36,8 +36,8 @@ def _float(
     return OptionSpec(argument, float, minimum, maximum, minimum_exclusive)
 
 
-class SensorFactory:
-    """Builds sensor adapters from configuration. Adding a model is one entry in the builder table."""
+class InstrumentFactory:
+    """Builds local instrument adapters from configuration."""
 
     def __init__(self, builders: Mapping[str, Builder] | None = None) -> None:
         self._builders = dict(builders) if builders is not None else dict(DEFAULT_BUILDERS)
@@ -47,14 +47,15 @@ class SensorFactory:
     def models(self) -> tuple[str, ...]:
         return tuple(sorted(self._builders))
 
-    def build(self, config: LocalSensorConfig) -> LocalSensor:
-        builder = self._builders.get(config.model)
+    def build(self, config: LocalInstrumentConfig) -> LocalInstrument:
+        builder = self._builders.get(config.adapter)
         if builder is None:
-            raise InvalidSensorConfiguration(
-                f"Sensor {config.sensor_id!r} has unknown model {config.model!r}. "
+            raise InvalidInstrumentConfiguration(
+                f"Instrument {config.instrument_id!r} has unknown adapter "
+                f"{config.adapter!r}. "
                 f"Known models: {', '.join(self.models)}"
             )
-        return builder(config.sensor_id, dict(config.options), self)
+        return builder(config.instrument_id, dict(config.options), self)
 
     def adc(self, address: int) -> Any:
         """One ADS1115 per I2C address, shared by every analog sensor wired to it."""
@@ -67,14 +68,14 @@ class SensorFactory:
 
 def _take(
     options: dict[str, Any],
-    sensor_id: str,
+    instrument_id: str,
     allowed: Mapping[str, OptionSpec],
 ) -> dict[str, Any]:
     """Validate model options, then map config names to adapter constructor names."""
     unknown = set(options) - set(allowed)
     if unknown:
-        raise InvalidSensorConfiguration(
-            f"Sensor {sensor_id!r} has unknown options: {', '.join(sorted(unknown))}"
+        raise InvalidInstrumentConfiguration(
+        f"Instrument {instrument_id!r} has unknown options: {', '.join(sorted(unknown))}"
         )
 
     result: dict[str, Any] = {}
@@ -85,13 +86,13 @@ def _take(
         else:
             valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
         if not valid_type:
-            raise InvalidSensorConfiguration(
-                f"Sensor {sensor_id!r} option {key!r} must be {spec.kind.__name__}"
+            raise InvalidInstrumentConfiguration(
+                f"Instrument {instrument_id!r} option {key!r} must be {spec.kind.__name__}"
             )
         numeric_value = float(value)
         if not isfinite(numeric_value):
-            raise InvalidSensorConfiguration(
-                f"Sensor {sensor_id!r} option {key!r} must be finite"
+            raise InvalidInstrumentConfiguration(
+                f"Instrument {instrument_id!r} option {key!r} must be finite"
             )
         below_minimum = (
             numeric_value <= spec.minimum
@@ -99,76 +100,76 @@ def _take(
             else numeric_value < spec.minimum
         ) if spec.minimum is not None else False
         if below_minimum:
-            raise InvalidSensorConfiguration(
-                f"Sensor {sensor_id!r} option {key!r} must be "
+            raise InvalidInstrumentConfiguration(
+                f"Instrument {instrument_id!r} option {key!r} must be "
                 f"{'greater than' if spec.minimum_exclusive else 'at least'} {spec.minimum}"
             )
         if spec.maximum is not None and numeric_value > spec.maximum:
-            raise InvalidSensorConfiguration(
-                f"Sensor {sensor_id!r} option {key!r} must be at most {spec.maximum}"
+            raise InvalidInstrumentConfiguration(
+                f"Instrument {instrument_id!r} option {key!r} must be at most {spec.maximum}"
             )
         result[spec.argument] = value if spec.kind is int else float(value)
     return result
 
 
-def _am2302(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _am2302(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.am2302 import AM2302Sensor
 
     return AM2302Sensor(
-        sensor_id=sensor_id,
-        **_take(options, sensor_id, {"gpio": _int("gpio_pin", 0, 27)}),
+        instrument_id=instrument_id,
+        **_take(options, instrument_id, {"gpio": _int("gpio_pin", 0, 27)}),
     )
 
 
-def _bme280(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _bme280(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.bme280 import BME280Sensor
 
     return BME280Sensor(
-        sensor_id=sensor_id,
-        **_take(options, sensor_id, {"i2c_address": _int("address", 0, 127)}),
+        instrument_id=instrument_id,
+        **_take(options, instrument_id, {"i2c_address": _int("address", 0, 127)}),
     )
 
 
-def _sgp30(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _sgp30(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.sgp30 import SGP30Sensor
 
-    _take(options, sensor_id, {})
-    return SGP30Sensor(sensor_id=sensor_id)
+    _take(options, instrument_id, {})
+    return SGP30Sensor(instrument_id=instrument_id)
 
 
-def _veml6075(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _veml6075(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.uv_light import VEML6075Sensor
 
-    _take(options, sensor_id, {})
-    return VEML6075Sensor(sensor_id=sensor_id)
+    _take(options, instrument_id, {})
+    return VEML6075Sensor(instrument_id=instrument_id)
 
 
-def _bh1750(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _bh1750(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.uv_light import BH1750Sensor
 
-    _take(options, sensor_id, {})
-    return BH1750Sensor(sensor_id=sensor_id)
+    _take(options, instrument_id, {})
+    return BH1750Sensor(instrument_id=instrument_id)
 
 
-def _ds18b20(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _ds18b20(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.ds18b20 import DS18B20Sensor
 
     return DS18B20Sensor(
-        sensor_id=sensor_id,
-        **_take(options, sensor_id, {"index": _int("sensor_index", 0)}),
+        instrument_id=instrument_id,
+        **_take(options, instrument_id, {"index": _int("sensor_index", 0)}),
     )
 
 
-def _as3935(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _as3935(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.as3935 import AS3935Sensor
 
     return AS3935Sensor(
-        sensor_id=sensor_id,
-        **_take(options, sensor_id, {"i2c_address": _int("address", 0, 127)}),
+        instrument_id=instrument_id,
+        **_take(options, instrument_id, {"i2c_address": _int("address", 0, 127)}),
     )
 
 
-def _anemometer(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _anemometer(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.wind_rain import PulseAnemometer
 
     allowed = {
@@ -176,35 +177,35 @@ def _anemometer(sensor_id: str, options: dict[str, Any], factory: SensorFactory)
         "meters_per_second_per_hz": _float("meters_per_second_per_hz", 0, minimum_exclusive=True),
         "gust_window_seconds": _int("gust_window_seconds", 1),
     }
-    return PulseAnemometer(sensor_id=sensor_id, **_take(options, sensor_id, allowed))
+    return PulseAnemometer(instrument_id=instrument_id, **_take(options, instrument_id, allowed))
 
 
-def _rain_gauge(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _rain_gauge(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.wind_rain import TippingBucketRainGauge
 
     allowed = {
         "gpio": _int("gpio_pin", 0, 27),
         "mm_per_tip": _float("mm_per_tip", 0, minimum_exclusive=True),
     }
-    return TippingBucketRainGauge(sensor_id=sensor_id, **_take(options, sensor_id, allowed))
+    return TippingBucketRainGauge(instrument_id=instrument_id, **_take(options, instrument_id, allowed))
 
 
-def _wind_vane(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _wind_vane(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.analog import AnalogWindVane
 
     kwargs = _take(
         options,
-        sensor_id,
+        instrument_id,
         {
             "adc_address": _int("adc_address", 0, 127),
             "channel": _int("channel", 0, 3),
         },
     )
     adc = factory.adc(kwargs.pop("adc_address", 0x48))
-    return AnalogWindVane(adc, sensor_id=sensor_id, **kwargs)
+    return AnalogWindVane(adc, instrument_id=instrument_id, **kwargs)
 
 
-def _soil_moisture(sensor_id: str, options: dict[str, Any], factory: SensorFactory) -> LocalSensor:
+def _soil_moisture(instrument_id: str, options: dict[str, Any], factory: InstrumentFactory) -> LocalInstrument:
     from data_acquisition.acquisition.sources.local.adapters.analog import AnalogSoilMoisture
 
     allowed = {
@@ -213,9 +214,9 @@ def _soil_moisture(sensor_id: str, options: dict[str, Any], factory: SensorFacto
         "dry_voltage": _float("dry_voltage", 0, 4.096),
         "wet_voltage": _float("wet_voltage", 0, 4.096),
     }
-    kwargs = _take(options, sensor_id, allowed)
+    kwargs = _take(options, instrument_id, allowed)
     adc = factory.adc(kwargs.pop("adc_address", 0x48))
-    return AnalogSoilMoisture(adc, sensor_id=sensor_id, **kwargs)
+    return AnalogSoilMoisture(adc, instrument_id=instrument_id, **kwargs)
 
 
 DEFAULT_BUILDERS: Mapping[str, Builder] = {

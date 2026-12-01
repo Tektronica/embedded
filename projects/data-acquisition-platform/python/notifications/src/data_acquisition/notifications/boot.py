@@ -7,10 +7,10 @@ from pathlib import Path
 from data_acquisition.notifications.contracts import Notification, Notifier
 from data_acquisition.notifications.email import EmailNotifier
 from data_acquisition.notifications.settings import NotificationSettings
-from data_acquisition.shared.contracts import MeasurementReader
+from data_acquisition.shared.contracts import RecordReader
 from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
 from data_acquisition.shared.errors import DatabaseUnavailable, PlatformError
-from data_acquisition.shared.measurements import Measurement
+from data_acquisition.shared.records import ObservationRecord
 
 UPTIME_PATH = Path("/proc/uptime")
 
@@ -20,16 +20,13 @@ def read_uptime(path: Path = UPTIME_PATH) -> timedelta:
     return timedelta(seconds=seconds)
 
 
-def last_reading_before(reader: MeasurementReader, started_at: datetime) -> Measurement | None:
+def last_observation_before(
+    reader: RecordReader, started_at: datetime
+) -> ObservationRecord | None:
     try:
-        stored = reader.latest_before(started_at)
+        return reader.latest_observation_before(started_at)
     except DatabaseUnavailable:
         return None
-    return max(
-        (item.measurement for item in stored),
-        key=lambda measurement: measurement.observed_at,
-        default=None,
-    )
 
 
 def format_offline_gap(gap: timedelta) -> str:
@@ -45,13 +42,16 @@ def format_offline_gap(gap: timedelta) -> str:
     return f"{minutes} min"
 
 
-def format_notification(started_at: datetime, last: Measurement | None) -> Notification:
+def format_notification(
+    started_at: datetime, last: ObservationRecord | None
+) -> Notification:
     lines = [f"The data acquisition platform started at {_format_time(started_at, started_at)}."]
     if last is None:
-        lines.append("No earlier reading was found.")
+        lines.append("No earlier observation was found.")
     else:
         lines.append(
-            f"Last reading before the start: {_format_time(last.observed_at, started_at)} ({last.sensor_id})."
+            f"Last observation before the start: {_format_time(last.observed_at, started_at)} "
+            f"({last.instrument_id}/{last.stream_key})."
         )
         lines.append(f"Offline for about {format_offline_gap(started_at - last.observed_at)}.")
     return Notification(subject="Data acquisition platform started", body="\n".join(lines) + "\n")
@@ -62,7 +62,7 @@ def _format_time(moment: datetime, started_at: datetime) -> str:
 
 
 def run_boot(
-    reader: MeasurementReader,
+    reader: RecordReader,
     notifier_factory: Callable[[], Notifier],
     now: datetime,
     uptime_reader: Callable[[], timedelta],
@@ -70,7 +70,7 @@ def run_boot(
     """Returns False when the email could not be sent."""
     started_at = now - uptime_reader()
     try:
-        last = last_reading_before(reader, started_at)
+        last = last_observation_before(reader, started_at)
         notifier_factory().send(format_notification(started_at, last))
     except (PlatformError, OSError):
         logging.exception("Could not send the platform started email")

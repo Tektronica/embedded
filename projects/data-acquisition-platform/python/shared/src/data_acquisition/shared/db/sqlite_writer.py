@@ -4,29 +4,26 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from data_acquisition.shared.db import SCHEMA_VERSION, legacy_schema_sql, schema_sql
 from data_acquisition.shared.errors import (
-    DeviceRegistrationConflict,
-    MeasurementIdentityConflict,
-    MeasurementPersistenceError,
+    NodeRegistrationConflict,
     RecordIdentityConflict,
+    RecordPersistenceError,
     SchemaVersionMismatch,
-    SensorRegistrationConflict,
+    InstrumentRegistrationConflict,
     StreamDefinitionConflict,
     StreamNotRegistered,
 )
-from data_acquisition.shared.measurements import Measurement
 from data_acquisition.shared.records import (
     ArtifactRecord,
     EventRecord,
+    LOCAL_NODE_ID,
     ObservationRecord,
     StreamDefinition,
+    StreamSpecification,
 )
-
-LOCAL_DEVICE_ID = "local:rpi-station"
-
 
 class SQLiteRecordWriter:
     """The only SQLite record writer; creates the schema and records its version."""
@@ -53,13 +50,12 @@ class SQLiteRecordWriter:
         except sqlite3.Error as error:
             if connection is not None:
                 connection.rollback()
-            raise MeasurementPersistenceError("SQLite measurement operation failed") from error
+            raise RecordPersistenceError("SQLite record operation failed") from error
         except (
-            DeviceRegistrationConflict,
-            MeasurementIdentityConflict,
-            MeasurementPersistenceError,
+            NodeRegistrationConflict,
             RecordIdentityConflict,
-            SensorRegistrationConflict,
+            RecordPersistenceError,
+            InstrumentRegistrationConflict,
             StreamDefinitionConflict,
             StreamNotRegistered,
         ):
@@ -95,9 +91,30 @@ class SQLiteRecordWriter:
                 if version == SCHEMA_VERSION:
                     connection.executescript(schema_sql())
                     return
+                if version == 6:
+                    connection.execute("BEGIN IMMEDIATE")
+                    self._migrate_to_v7(connection)
+                    self._migrate_to_v8(connection)
+                    connection.execute(
+                        "UPDATE schema_version SET version = ?", (SCHEMA_VERSION,)
+                    )
+                    connection.commit()
+                    connection.executescript(schema_sql())
+                    return
                 if version == 5:
                     connection.execute("BEGIN IMMEDIATE")
                     self._migrate_to_v6(connection)
+                    self._migrate_to_v7(connection)
+                    self._migrate_to_v8(connection)
+                    connection.execute(
+                        "UPDATE schema_version SET version = ?", (SCHEMA_VERSION,)
+                    )
+                    connection.commit()
+                    connection.executescript(schema_sql())
+                    return
+                if version == 7:
+                    connection.execute("BEGIN IMMEDIATE")
+                    self._migrate_to_v8(connection)
                     connection.execute(
                         "UPDATE schema_version SET version = ?", (SCHEMA_VERSION,)
                     )
@@ -134,6 +151,8 @@ class SQLiteRecordWriter:
                 version = 5
             if version == 5:
                 self._migrate_to_v6(connection)
+                self._migrate_to_v7(connection)
+                self._migrate_to_v8(connection)
                 connection.execute(
                     "UPDATE schema_version SET version = ?", (SCHEMA_VERSION,)
                 )
@@ -162,6 +181,111 @@ class SQLiteRecordWriter:
         if "location_id" not in node_columns:
             connection.execute(
                 "ALTER TABLE nodes ADD COLUMN location_id TEXT NOT NULL DEFAULT 'unassigned'"
+            )
+
+    @staticmethod
+    def _migrate_to_v7(connection: sqlite3.Connection) -> None:
+        tables = {
+            str(row["name"])
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        connection.execute("DROP TRIGGER IF EXISTS sensors_legacy_insert")
+        connection.execute("DROP TRIGGER IF EXISTS sensors_legacy_update")
+        connection.execute("DROP TRIGGER IF EXISTS measurements_legacy_insert")
+        connection.execute("DROP VIEW IF EXISTS sensors")
+        connection.execute("DROP VIEW IF EXISTS measurements")
+        connection.execute("DROP INDEX IF EXISTS artifacts_device_time")
+        if "devices" in tables:
+            connection.execute("ALTER TABLE devices RENAME TO instruments")
+            connection.execute("ALTER TABLE instruments RENAME COLUMN device_id TO instrument_id")
+            connection.execute("ALTER TABLE instruments RENAME COLUMN device_type TO instrument_type")
+            connection.execute("ALTER TABLE instruments RENAME COLUMN device_key TO instrument_key")
+        if "streams" in tables:
+            connection.execute("ALTER TABLE streams RENAME COLUMN device_id TO instrument_id")
+        if "events" in tables:
+            connection.execute("ALTER TABLE events RENAME COLUMN device_id TO instrument_id")
+        if "artifacts" in tables:
+            connection.execute("ALTER TABLE artifacts RENAME COLUMN device_id TO instrument_id")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS artifacts_instrument_time "
+                "ON artifacts (instrument_id, observed_at DESC, artifact_id DESC)"
+            )
+
+    @classmethod
+    def _migrate_to_v8(cls, connection: sqlite3.Connection) -> None:
+        rows = connection.execute(
+            """
+            SELECT stream_id, instrument_id, stream_key, value_type, unit, metadata_json
+            FROM streams
+            """
+        ).fetchall()
+        remapped: dict[str, str] = {}
+        definitions: dict[str, tuple[str, str, str, str, str]] = {}
+        for row in rows:
+            instrument_id = str(row["instrument_id"])
+            stream_key = str(row["stream_key"])
+            prefix = "urn:weather-station:property:"
+            if stream_key.startswith(prefix):
+                stream_key = stream_key[len(prefix):]
+            new_id = cls._stream_id(instrument_id, stream_key)
+            definition = (
+                instrument_id,
+                stream_key,
+                str(row["value_type"]),
+                str(row["unit"]),
+                str(row["metadata_json"]),
+            )
+            previous = definitions.get(new_id)
+            if previous is not None and previous != definition:
+                raise StreamDefinitionConflict(
+                    f"Stream {stream_key!r} has conflicting definitions during migration"
+                )
+            definitions[new_id] = definition
+            remapped[str(row["stream_id"])] = new_id
+
+        for stream_id, definition in definitions.items():
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO streams
+                    (stream_id, instrument_id, stream_key, value_type, unit, metadata_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (stream_id, *definition),
+            )
+            existing = connection.execute(
+                """
+                SELECT instrument_id, stream_key, value_type, unit, metadata_json
+                FROM streams WHERE stream_id = ?
+                """,
+                (stream_id,),
+            ).fetchone()
+            if existing is None or tuple(existing) != definition:
+                raise StreamDefinitionConflict(
+                    f"Stream {definition[1]!r} has conflicting definitions during migration"
+                )
+
+        for old_id, new_id in remapped.items():
+            if old_id == new_id:
+                continue
+            connection.execute(
+                "UPDATE observations SET stream_id = ? WHERE stream_id = ?",
+                (new_id, old_id),
+            )
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifacts'"
+            ).fetchone():
+                connection.execute(
+                    "UPDATE artifacts SET stream_id = ? WHERE stream_id = ?",
+                    (new_id, old_id),
+                )
+        obsolete_ids = set(remapped) - set(definitions)
+        if obsolete_ids:
+            placeholders = ",".join("?" for _ in obsolete_ids)
+            connection.execute(
+                f"DELETE FROM streams WHERE stream_id IN ({placeholders})",
+                tuple(obsolete_ids),
             )
 
     @classmethod
@@ -289,7 +413,7 @@ class SQLiteRecordWriter:
         connection.execute("DROP TABLE _legacy_measurements")
         connection.execute("DROP TABLE _legacy_devices")
         connection.execute("DROP TABLE _legacy_nodes")
-        connection.execute("INSERT OR IGNORE INTO nodes (node_id, source) VALUES (?, 'local')", (LOCAL_DEVICE_ID,))
+        connection.execute("INSERT OR IGNORE INTO nodes (node_id, source) VALUES (?, 'local')", (LOCAL_NODE_ID,))
 
     @staticmethod
     def _stream_id(device_id: str, stream_key: str) -> str:
@@ -324,7 +448,7 @@ class SQLiteRecordWriter:
             cls._register_legacy_local_device(connection)
             connection.execute(
                 "UPDATE sensors SET device_id = ? WHERE source = 'local' AND device_id IS NULL",
-                (LOCAL_DEVICE_ID,),
+                (LOCAL_NODE_ID,),
             )
 
         tables = {
@@ -346,7 +470,7 @@ class SQLiteRecordWriter:
                     "SELECT source FROM devices WHERE device_id = ?", (device_id,)
                 ).fetchone()
                 if existing_device and existing_device["source"] != "remote":
-                    raise DeviceRegistrationConflict(
+                    raise NodeRegistrationConflict(
                         f"Legacy remote sensor id {device_id!r} conflicts with a local device"
                     )
                 connection.execute(
@@ -408,31 +532,17 @@ class SQLiteRecordWriter:
             )
 
     @staticmethod
-    def _register_local_device(connection: sqlite3.Connection) -> None:
-        existing = connection.execute(
-            "SELECT source FROM nodes WHERE node_id = ?", (LOCAL_DEVICE_ID,)
-        ).fetchone()
-        if existing and existing["source"] != "local":
-            raise DeviceRegistrationConflict(
-                f"Device id {LOCAL_DEVICE_ID!r} is reserved for the Raspberry Pi"
-            )
-        connection.execute(
-            "INSERT OR IGNORE INTO nodes (node_id, source) VALUES (?, 'local')",
-            (LOCAL_DEVICE_ID,),
-        )
-
-    @staticmethod
     def _register_legacy_local_device(connection: sqlite3.Connection) -> None:
         existing = connection.execute(
-            "SELECT source FROM devices WHERE device_id = ?", (LOCAL_DEVICE_ID,)
+            "SELECT source FROM devices WHERE device_id = ?", (LOCAL_NODE_ID,)
         ).fetchone()
         if existing and existing["source"] != "local":
-            raise DeviceRegistrationConflict(
-                f"Device id {LOCAL_DEVICE_ID!r} is reserved for the Raspberry Pi"
+            raise NodeRegistrationConflict(
+                f"Device id {LOCAL_NODE_ID!r} is reserved for the Raspberry Pi"
             )
         connection.execute(
             "INSERT OR IGNORE INTO devices (device_id, source) VALUES (?, 'local')",
-            (LOCAL_DEVICE_ID,),
+            (LOCAL_NODE_ID,),
         )
 
     def register_node(
@@ -442,11 +552,11 @@ class SQLiteRecordWriter:
         credential_hash: str | None = None,
     ) -> None:
         if not node_id or node_id != node_id.strip():
-            raise DeviceRegistrationConflict("Node id must be non-empty with no surrounding whitespace")
+            raise NodeRegistrationConflict("Node id must be non-empty with no surrounding whitespace")
         if source not in ("local", "remote"):
-            raise DeviceRegistrationConflict(f"Unsupported node source {source!r}")
+            raise NodeRegistrationConflict(f"Unsupported node source {source!r}")
         if source == "local" and credential_hash is not None:
-            raise DeviceRegistrationConflict("Local nodes do not use remote credentials")
+            raise NodeRegistrationConflict("Local nodes do not use remote credentials")
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
@@ -460,7 +570,7 @@ class SQLiteRecordWriter:
                     and existing["credential_hash"] not in (None, credential_hash)
                 )
             ):
-                raise DeviceRegistrationConflict(
+                raise NodeRegistrationConflict(
                     f"Node {node_id!r} is already registered with different identity"
                 )
             if credential_hash is not None:
@@ -469,7 +579,7 @@ class SQLiteRecordWriter:
                     (credential_hash,),
                 ).fetchone()
                 if owner and owner["node_id"] != node_id:
-                    raise DeviceRegistrationConflict("Remote credential is already assigned")
+                    raise NodeRegistrationConflict("Remote credential is already assigned")
             connection.execute(
                 """
                 INSERT INTO nodes (node_id, source, credential_hash)
@@ -487,178 +597,172 @@ class SQLiteRecordWriter:
                     (credential_hash, node_id),
                 )
 
-    def register_device(
+    def register_instrument(
         self,
-        device_id: str,
+        instrument_id: str,
         node_id: str,
-        device_type: str,
-        device_key: str | None = None,
+        instrument_type: str,
+        instrument_key: str | None = None,
         display_name: str | None = None,
         location_id: str | None = None,
     ) -> None:
         if (
-            not device_id
-            or device_id != device_id.strip()
-            or not device_type
-            or device_type != device_type.strip()
-            or (device_key is not None and (not device_key or device_key != device_key.strip()))
+            not instrument_id
+            or instrument_id != instrument_id.strip()
+            or not instrument_type
+            or instrument_type != instrument_type.strip()
+            or (
+                instrument_key is not None
+                and (not instrument_key or instrument_key != instrument_key.strip())
+            )
         ):
-            raise DeviceRegistrationConflict("Device identifiers and type must be non-empty and trimmed")
+            raise NodeRegistrationConflict(
+                "Instrument identifiers and type must be non-empty and trimmed"
+            )
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            self._register_device(
+            self._register_instrument(
                 connection,
-                device_id,
+                instrument_id,
                 node_id,
-                device_type,
-                device_key,
+                instrument_type,
+                instrument_key,
                 display_name,
                 location_id,
             )
 
     @staticmethod
-    def _register_device(
+    def _register_instrument(
         connection: sqlite3.Connection,
-        device_id: str,
+        instrument_id: str,
         node_id: str,
-        device_type: str,
-        device_key: str | None,
+        instrument_type: str,
+        instrument_key: str | None,
         display_name: str | None,
         location_id: str | None,
     ) -> None:
         if connection.execute(
             "SELECT 1 FROM nodes WHERE node_id = ?", (node_id,)
         ).fetchone() is None:
-            raise DeviceRegistrationConflict(f"Node {node_id!r} is not registered")
+            raise NodeRegistrationConflict(f"Node {node_id!r} is not registered")
         existing = connection.execute(
             """
-            SELECT node_id, device_type, device_key
-            FROM devices WHERE device_id = ?
+            SELECT node_id, instrument_type, instrument_key
+            FROM instruments WHERE instrument_id = ?
             """,
-            (device_id,),
+            (instrument_id,),
         ).fetchone()
-        if existing and tuple(existing) != (node_id, device_type, device_key):
-            raise DeviceRegistrationConflict(
-                f"Device {device_id!r} is already registered with different identity"
+        if existing and tuple(existing) != (node_id, instrument_type, instrument_key):
+            raise NodeRegistrationConflict(
+                f"Instrument {instrument_id!r} is already registered with different identity"
             )
         connection.execute(
             """
-            INSERT OR IGNORE INTO devices
-                (device_id, node_id, device_type, device_key, display_name, location_id)
+            INSERT OR IGNORE INTO instruments
+                (instrument_id, node_id, instrument_type, instrument_key, display_name, location_id)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
-                device_id,
+                instrument_id,
                 node_id,
-                device_type,
-                device_key,
+                instrument_type,
+                instrument_key,
                 display_name,
                 location_id if location_id is not None else "unassigned",
             ),
         )
         if display_name is not None:
             connection.execute(
-                "UPDATE devices SET display_name = ? WHERE device_id = ?",
-                (display_name, device_id),
+                "UPDATE instruments SET display_name = ? WHERE instrument_id = ?",
+                (display_name, instrument_id),
             )
         if location_id is not None:
             connection.execute(
-                "UPDATE devices SET location_id = ? WHERE device_id = ?",
-                (location_id, device_id),
+                "UPDATE instruments SET location_id = ? WHERE instrument_id = ?",
+                (location_id, instrument_id),
             )
 
-    def register_sensor(
+    def enroll_remote_node(
         self,
-        sensor_id: str,
-        sensor_type: str,
-        location_id: str | None = None,
-        display_name: str | None = None,
-    ) -> None:
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            self._register_local_device(connection)
-            self._register_device(
-                connection,
-                sensor_id,
-                LOCAL_DEVICE_ID,
-                sensor_type,
-                None,
-                display_name,
-                location_id,
-            )
-
-    def enroll_remote_device(
-        self,
-        device_id: str,
-        sensors: list[tuple[str, str]],
+        node_id: str,
+        instruments: list[tuple[str, str, list[StreamSpecification]]],
         credential_hash: str,
     ) -> list[tuple[str, str]]:
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            existing_device = connection.execute(
-                "SELECT source FROM nodes WHERE node_id = ?", (device_id,)
+            existing_node = connection.execute(
+                "SELECT source FROM nodes WHERE node_id = ?", (node_id,)
             ).fetchone()
-            if existing_device and existing_device["source"] != "remote":
-                raise DeviceRegistrationConflict(
-                    f"Device {device_id!r} is already registered as a local device"
+            if existing_node and existing_node["source"] != "remote":
+                raise NodeRegistrationConflict(
+                    f"Node {node_id!r} is already registered as a local node"
                 )
             credential_owner = connection.execute(
                 "SELECT node_id FROM nodes WHERE credential_hash = ?",
                 (credential_hash,),
             ).fetchone()
-            if credential_owner and credential_owner["node_id"] != device_id:
-                raise DeviceRegistrationConflict("Remote credential is already assigned")
+            if credential_owner and credential_owner["node_id"] != node_id:
+                raise NodeRegistrationConflict("Remote credential is already assigned")
 
-            if existing_device is None:
+            now = datetime.now(timezone.utc).isoformat()
+            if existing_node is None:
                 connection.execute(
                     """
                     INSERT INTO nodes
                         (node_id, source, credential_hash, enabled, last_contact_at)
-                    VALUES (?, 'remote', ?, 1, NULL)
+                    VALUES (?, 'remote', ?, 1, ?)
                     """,
-                    (device_id, credential_hash),
+                    (node_id, credential_hash, now),
                 )
             else:
                 connection.execute(
                     """
                     UPDATE nodes
-                    SET credential_hash = ?, enabled = 1, last_contact_at = NULL
+                    SET credential_hash = ?, enabled = 1, last_contact_at = ?
                     WHERE node_id = ?
                     """,
-                    (credential_hash, device_id),
+                    (credential_hash, now, node_id),
                 )
 
-            registered_sensors: list[tuple[str, str]] = []
-            for sensor_key, sensor_type in sensors:
-                existing_sensor = connection.execute(
+            registered_instruments: list[tuple[str, str]] = []
+            for instrument_key, instrument_type, streams in instruments:
+                existing_instrument = connection.execute(
                     """
-                    SELECT device_id, device_type
-                    FROM devices
-                    WHERE node_id = ? AND device_key = ?
+                    SELECT instrument_id, instrument_type
+                    FROM instruments
+                    WHERE node_id = ? AND instrument_key = ?
                     """,
-                    (device_id, sensor_key),
+                    (node_id, instrument_key),
                 ).fetchone()
-                if existing_sensor:
-                    if existing_sensor["device_type"] != sensor_type:
-                        raise SensorRegistrationConflict(
-                            f"Sensor key {sensor_key!r} is already registered with a different type"
+                if existing_instrument:
+                    if existing_instrument["instrument_type"] != instrument_type:
+                        raise InstrumentRegistrationConflict(
+                            f"Instrument key {instrument_key!r} is already registered "
+                            "with a different type"
                         )
-                    sensor_id = str(existing_sensor["device_id"])
+                    instrument_id = str(existing_instrument["instrument_id"])
                 else:
-                    sensor_id = str(uuid4())
+                    instrument_id = str(uuid4())
                     connection.execute(
                         """
-                        INSERT INTO devices
-                            (device_id, node_id, device_type, device_key, display_name)
+                        INSERT INTO instruments
+                            (instrument_id, node_id, instrument_type, instrument_key, display_name)
                         VALUES (?, ?, ?, ?, ?)
                         """,
-                        (sensor_id, device_id, sensor_type, sensor_key, sensor_key),
+                        (instrument_id, node_id, instrument_type, instrument_key, instrument_key),
                     )
-                registered_sensors.append((sensor_key, sensor_id))
+                for stream in streams:
+                    self._register_stream(
+                        connection,
+                        StreamDefinition(
+                            instrument_id=instrument_id, **stream.model_dump()
+                        ),
+                    )
+                registered_instruments.append((instrument_key, instrument_id))
 
-            return registered_sensors
+            return registered_instruments
 
-    def authenticate_remote_device(self, credential_hash: str) -> str | None:
+    def authenticate_node(self, credential_hash: str) -> str | None:
         with self._connection() as connection:
             row = connection.execute(
                 """
@@ -672,7 +776,7 @@ class SQLiteRecordWriter:
                 return None
             return str(row["node_id"])
 
-    def has_remote_devices(self) -> bool:
+    def has_enabled_remote_nodes(self) -> bool:
         with self._connection() as connection:
             row = connection.execute(
                 """
@@ -682,7 +786,7 @@ class SQLiteRecordWriter:
             ).fetchone()
         return row is not None
 
-    def list_remote_devices(self) -> list[tuple[str, bool, str | None]]:
+    def list_remote_nodes(self) -> list[tuple[str, bool, str | None]]:
         with self._connection() as connection:
             rows = connection.execute(
                 """
@@ -701,21 +805,21 @@ class SQLiteRecordWriter:
             for row in rows
         ]
 
-    def list_sensors(self) -> list[tuple[str, str | None, str, str, str, str]]:
+    def list_instruments(self) -> list[tuple[str, str | None, str, str, str, str]]:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT d.device_id, d.display_name, d.device_type, d.node_id, n.source, d.location_id
-                FROM devices AS d
+                SELECT i.instrument_id, i.display_name, i.instrument_type, i.node_id, n.source, i.location_id
+                FROM instruments AS i
                 JOIN nodes AS n USING (node_id)
-                ORDER BY d.device_id
+                ORDER BY i.instrument_id
                 """
             ).fetchall()
         return [
             (
-                str(row["device_id"]),
+                str(row["instrument_id"]),
                 str(row["display_name"]) if row["display_name"] is not None else None,
-                str(row["device_type"]),
+                str(row["instrument_type"]),
                 str(row["node_id"]),
                 str(row["source"]),
                 str(row["location_id"]),
@@ -723,49 +827,49 @@ class SQLiteRecordWriter:
             for row in rows
         ]
 
-    def revoke_remote_device(self, device_id: str) -> bool:
+    def disable_remote_node(self, node_id: str) -> bool:
         with self._connection() as connection:
             cursor = connection.execute(
                 """
                 UPDATE nodes SET enabled = 0
                 WHERE node_id = ? AND source = 'remote' AND enabled = 1
                 """,
-                (device_id,),
+                (node_id,),
             )
             return cursor.rowcount > 0
 
-    def set_sensor_location(self, sensor_id: str, location_id: str) -> bool:
+    def set_instrument_location(self, instrument_id: str, location_id: str) -> bool:
         with self._connection() as connection:
             cursor = connection.execute(
-                "UPDATE devices SET location_id = ? WHERE device_id = ?",
-                (location_id, sensor_id),
+                "UPDATE instruments SET location_id = ? WHERE instrument_id = ?",
+                (location_id, instrument_id),
             )
             return cursor.rowcount > 0
 
-    def set_sensor_name(self, sensor_id: str, display_name: str) -> bool:
+    def set_instrument_name(self, instrument_id: str, display_name: str) -> bool:
         with self._connection() as connection:
             cursor = connection.execute(
-                "UPDATE devices SET display_name = ? WHERE device_id = ?",
-                (display_name, sensor_id),
+                "UPDATE instruments SET display_name = ? WHERE instrument_id = ?",
+                (display_name, instrument_id),
             )
             return cursor.rowcount > 0
 
-    def sensor_type(self, sensor_id: str, device_id: str | None = None) -> str | None:
+    def instrument_type(self, instrument_id: str, node_id: str | None = None) -> str | None:
         with self._connection() as connection:
-            if device_id is None:
+            if node_id is None:
                 row = connection.execute(
-                    "SELECT device_type FROM devices WHERE device_id = ?",
-                    (sensor_id,),
+                    "SELECT instrument_type FROM instruments WHERE instrument_id = ?",
+                    (instrument_id,),
                 ).fetchone()
             else:
                 row = connection.execute(
                     """
-                    SELECT device_type FROM devices
-                    WHERE device_id = ? AND node_id = ?
+                    SELECT instrument_type FROM instruments
+                    WHERE instrument_id = ? AND node_id = ?
                     """,
-                    (sensor_id, device_id),
+                    (instrument_id, node_id),
                 ).fetchone()
-        return str(row["device_type"]) if row else None
+        return str(row["instrument_type"]) if row else None
 
     def register_stream(self, stream: StreamDefinition) -> None:
         with self._connection() as connection:
@@ -775,14 +879,33 @@ class SQLiteRecordWriter:
         with self._connection() as connection:
             return self._insert_observation(connection, observation)
 
+    def save_observations(
+        self, observations: list[ObservationRecord], node_id: str | None = None
+    ) -> int:
+        inserted = 0
+        with self._connection() as connection:
+            for observation in observations:
+                if node_id is not None:
+                    row = connection.execute(
+                        "SELECT node_id FROM instruments WHERE instrument_id = ?",
+                        (observation.instrument_id,),
+                    ).fetchone()
+                    if row is None or str(row["node_id"]) != node_id:
+                        raise RecordPersistenceError(
+                            f"Instrument {observation.instrument_id!r} is not registered "
+                            f"to node {node_id!r}"
+                        )
+                inserted += int(self._insert_observation(connection, observation))
+        return inserted
+
     def save_event(self, event: EventRecord) -> bool:
         with self._connection() as connection:
-            node_id = self._resolve_node(connection, event.node_id, event.device_id)
+            node_id = self._resolve_node(connection, event.node_id, event.instrument_id)
             payload = json.dumps(event.payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
             values = (
                 str(event.event_id),
                 node_id,
-                event.device_id,
+                event.instrument_id,
                 event.event_type,
                 event.occurred_at.astimezone(timezone.utc).isoformat(),
                 event.received_at.astimezone(timezone.utc).isoformat(),
@@ -792,7 +915,7 @@ class SQLiteRecordWriter:
             cursor = connection.execute(
                 """
                 INSERT INTO events
-                    (event_id, node_id, device_id, event_type, occurred_at, received_at,
+                    (event_id, node_id, instrument_id, event_type, occurred_at, received_at,
                      schema_version, payload_json)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(event_id) DO NOTHING
@@ -802,7 +925,7 @@ class SQLiteRecordWriter:
             if not cursor.rowcount:
                 existing = connection.execute(
                     """
-                    SELECT node_id, device_id, event_type, occurred_at, schema_version, payload_json
+                    SELECT node_id, instrument_id, event_type, occurred_at, schema_version, payload_json
                     FROM events WHERE event_id = ?
                     """,
                     (values[0],),
@@ -819,19 +942,19 @@ class SQLiteRecordWriter:
 
     def save_artifact(self, artifact: ArtifactRecord) -> bool:
         with self._connection() as connection:
-            node_id = self._resolve_node(connection, artifact.node_id, artifact.device_id)
+            node_id = self._resolve_node(connection, artifact.node_id, artifact.instrument_id)
             stream_id: str | None = None
             if artifact.stream_key is not None:
-                if artifact.device_id is None:
-                    raise MeasurementPersistenceError(
-                        "An artifact stream requires a device_id"
+                if artifact.instrument_id is None:
+                    raise RecordPersistenceError(
+                        "An artifact stream requires an instrument_id"
                     )
-                stream_id = self._stream_id(artifact.device_id, artifact.stream_key)
+                stream_id = self._stream_id(artifact.instrument_id, artifact.stream_key)
                 if connection.execute(
                     "SELECT 1 FROM streams WHERE stream_id = ?", (stream_id,)
                 ).fetchone() is None:
                     raise StreamNotRegistered(
-                        f"Stream {artifact.stream_key!r} is not registered for device {artifact.device_id!r}"
+                        f"Stream {artifact.stream_key!r} is not registered for instrument {artifact.instrument_id!r}"
                     )
 
             metadata = json.dumps(
@@ -840,7 +963,7 @@ class SQLiteRecordWriter:
             values = (
                 str(artifact.artifact_id),
                 node_id,
-                artifact.device_id,
+                artifact.instrument_id,
                 stream_id,
                 artifact.media_type,
                 artifact.uri,
@@ -853,7 +976,7 @@ class SQLiteRecordWriter:
             cursor = connection.execute(
                 """
                 INSERT INTO artifacts
-                    (artifact_id, node_id, device_id, stream_id, media_type, uri,
+                    (artifact_id, node_id, instrument_id, stream_id, media_type, uri,
                      checksum_sha256, size_bytes, observed_at, received_at, metadata_json)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(artifact_id) DO NOTHING
@@ -863,7 +986,7 @@ class SQLiteRecordWriter:
             if not cursor.rowcount:
                 existing = connection.execute(
                     """
-                    SELECT node_id, device_id, stream_id, media_type, uri, checksum_sha256,
+                    SELECT node_id, instrument_id, stream_id, media_type, uri, checksum_sha256,
                            size_bytes, observed_at, metadata_json
                     FROM artifacts WHERE artifact_id = ?
                     """,
@@ -884,19 +1007,19 @@ class SQLiteRecordWriter:
     def _register_stream(
         cls, connection: sqlite3.Connection, stream: StreamDefinition
     ) -> str:
-        stream_id = cls._stream_id(stream.device_id, stream.stream_key)
+        stream_id = cls._stream_id(stream.instrument_id, stream.stream_key)
         metadata = json.dumps(
             stream.metadata, sort_keys=True, separators=(",", ":"), allow_nan=False
         )
         connection.execute(
             """
             INSERT OR IGNORE INTO streams
-                (stream_id, device_id, stream_key, value_type, unit, metadata_json)
+                (stream_id, instrument_id, stream_key, value_type, unit, metadata_json)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 stream_id,
-                stream.device_id,
+                stream.instrument_id,
                 stream.stream_key,
                 stream.value_type,
                 stream.unit,
@@ -910,13 +1033,21 @@ class SQLiteRecordWriter:
             """,
             (stream_id,),
         ).fetchone()
-        if existing is None or tuple(existing) != (
-            stream.value_type,
-            stream.unit,
-            metadata,
+        if existing is None or (
+            existing["value_type"] != stream.value_type
+            or existing["unit"] != stream.unit
         ):
             raise StreamDefinitionConflict(
                 f"Stream {stream.stream_key!r} already has a different definition"
+            )
+        if existing["metadata_json"] == "{}" and metadata != "{}":
+            connection.execute(
+                "UPDATE streams SET metadata_json = ? WHERE stream_id = ?",
+                (metadata, stream_id),
+            )
+        elif existing["metadata_json"] != metadata:
+            raise StreamDefinitionConflict(
+                f"Stream {stream.stream_key!r} already has different metadata"
             )
         return stream_id
 
@@ -924,13 +1055,13 @@ class SQLiteRecordWriter:
     def _insert_observation(
         cls, connection: sqlite3.Connection, observation: ObservationRecord
     ) -> bool:
-        stream_id = cls._stream_id(observation.device_id, observation.stream_key)
+        stream_id = cls._stream_id(observation.instrument_id, observation.stream_key)
         stream = connection.execute(
             "SELECT value_type FROM streams WHERE stream_id = ?", (stream_id,)
         ).fetchone()
         if stream is None:
             raise StreamNotRegistered(
-                f"Stream {observation.stream_key!r} is not registered for device {observation.device_id!r}"
+                f"Stream {observation.stream_key!r} is not registered for instrument {observation.instrument_id!r}"
             )
 
         value = observation.value
@@ -975,11 +1106,11 @@ class SQLiteRecordWriter:
             if existing is None or tuple(existing) != (
                 values[1], values[2], values[4], values[5], values[6], values[7]
             ):
-                raise MeasurementIdentityConflict(
+                raise RecordIdentityConflict(
                     f"Observation id {values[0]!r} already exists with different contents"
                 )
         row = connection.execute(
-            "SELECT node_id FROM devices WHERE device_id = ?", (observation.device_id,)
+            "SELECT node_id FROM instruments WHERE instrument_id = ?", (observation.instrument_id,)
         ).fetchone()
         if row is not None:
             cls._touch_node(connection, str(row["node_id"]), observation.received_at)
@@ -997,23 +1128,23 @@ class SQLiteRecordWriter:
 
     @staticmethod
     def _resolve_node(
-        connection: sqlite3.Connection, node_id: str | None, device_id: str | None
+        connection: sqlite3.Connection, node_id: str | None, instrument_id: str | None
     ) -> str | None:
-        if device_id is None:
+        if instrument_id is None:
             if node_id is not None and connection.execute(
                 "SELECT 1 FROM nodes WHERE node_id = ?", (node_id,)
             ).fetchone() is None:
-                raise MeasurementPersistenceError(f"Unknown node {node_id!r}")
+                raise RecordPersistenceError(f"Unknown node {node_id!r}")
             return node_id
         row = connection.execute(
-            "SELECT node_id FROM devices WHERE device_id = ?", (device_id,)
+            "SELECT node_id FROM instruments WHERE instrument_id = ?", (instrument_id,)
         ).fetchone()
         if row is None:
-            raise MeasurementPersistenceError(f"Unknown device {device_id!r}")
+            raise RecordPersistenceError(f"Unknown instrument {instrument_id!r}")
         owner_node = str(row["node_id"])
         if node_id is not None and node_id != owner_node:
-            raise MeasurementPersistenceError(
-                f"Device {device_id!r} is not registered to node {node_id!r}"
+            raise RecordPersistenceError(
+                f"Instrument {instrument_id!r} is not registered to node {node_id!r}"
             )
         return owner_node
 
@@ -1029,78 +1160,6 @@ class SQLiteRecordWriter:
             (received_at.astimezone(timezone.utc).isoformat(), node_id),
         )
 
-    def save(self, measurement: Measurement) -> UUID:
-        self.save_many([measurement])
-        return measurement.id
-
-    def save_many(self, measurements: list[Measurement]) -> int:
-        inserted = 0
-        with self._connection() as connection:
-            for item in measurements:
-                stream_id = self._stream_id(item.sensor_id, item.property_id)
-                connection.execute(
-                    """
-                    INSERT OR IGNORE INTO streams
-                        (stream_id, device_id, stream_key, value_type, unit)
-                    VALUES (?, ?, ?, 'number', ?)
-                    """,
-                    (stream_id, item.sensor_id, item.property_id, item.unit),
-                )
-                stream = connection.execute(
-                    "SELECT value_type, unit FROM streams WHERE stream_id = ?",
-                    (stream_id,),
-                ).fetchone()
-                if stream is None or stream["value_type"] != "number" or stream["unit"] != item.unit:
-                    raise MeasurementPersistenceError(
-                        f"Stream {item.property_id!r} has an incompatible type or unit"
-                    )
-
-                row = (
-                    str(item.id),
-                    stream_id,
-                    item.observed_at.astimezone(timezone.utc).isoformat(),
-                    item.created_at.astimezone(timezone.utc).isoformat(),
-                    json.dumps(item.value, allow_nan=False),
-                    item.value,
-                    item.quality.value,
-                    item.uncertainty,
-                )
-                cursor = connection.execute(
-                    """
-                    INSERT INTO observations
-                        (id, stream_id, observed_at, received_at, value_json, value_number, quality, uncertainty)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO NOTHING
-                    """,
-                    row,
-                )
-                if cursor.rowcount:
-                    inserted += 1
-                    continue
-                existing = connection.execute(
-                    """
-                    SELECT stream_id, observed_at, value_json, value_number, quality, uncertainty
-                    FROM observations WHERE id = ?
-                    """,
-                    (row[0],),
-                ).fetchone()
-                if existing is None or tuple(existing) != (row[1], row[2], row[4], row[5], row[6], row[7]):
-                    raise MeasurementIdentityConflict(
-                        f"Measurement id {row[0]!r} already exists with different contents"
-                    )
-            if measurements:
-                received_at = datetime.now(timezone.utc).isoformat()
-                for sensor_id in {item.sensor_id for item in measurements}:
-                    connection.execute(
-                        """
-                        UPDATE nodes
-                        SET last_contact_at = ?
-                        WHERE node_id = (SELECT node_id FROM devices WHERE device_id = ?)
-                        """,
-                        (received_at, sensor_id),
-                    )
-        return inserted
-
     def delete_observed_before(self, cutoff: datetime) -> int:
         with self._connection() as connection:
             cursor = connection.execute(
@@ -1108,6 +1167,3 @@ class SQLiteRecordWriter:
                 (cutoff.astimezone(timezone.utc).isoformat(),),
             )
             return cursor.rowcount
-
-
-SQLiteMeasurementWriter = SQLiteRecordWriter

@@ -7,20 +7,20 @@ from werkzeug.exceptions import HTTPException
 from data_acquisition.shared.errors import (
     ConfigurationPersistenceError,
     DatabaseUnavailable,
-    InvalidMeasurementUnit,
-    MeasurementPersistenceError,
+    InvalidStreamUnit,
+    RecordPersistenceError,
     SchemaVersionMismatch,
-    UnknownProperty,
-    UnknownSensorType,
+    UnknownStream,
+    UnknownInstrumentType,
     PlatformError,
 )
 
 
 HTTP_STATUS_BY_ERROR: dict[type[PlatformError], HTTPStatus] = {
-    UnknownSensorType: HTTPStatus.BAD_REQUEST,
-    UnknownProperty: HTTPStatus.NOT_FOUND,
-    InvalidMeasurementUnit: HTTPStatus.UNPROCESSABLE_ENTITY,
-    MeasurementPersistenceError: HTTPStatus.SERVICE_UNAVAILABLE,
+    UnknownInstrumentType: HTTPStatus.BAD_REQUEST,
+    UnknownStream: HTTPStatus.NOT_FOUND,
+    InvalidStreamUnit: HTTPStatus.UNPROCESSABLE_ENTITY,
+    RecordPersistenceError: HTTPStatus.SERVICE_UNAVAILABLE,
     ConfigurationPersistenceError: HTTPStatus.SERVICE_UNAVAILABLE,
     DatabaseUnavailable: HTTPStatus.SERVICE_UNAVAILABLE,
     SchemaVersionMismatch: HTTPStatus.SERVICE_UNAVAILABLE,
