@@ -10,34 +10,36 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   </head>
   <body class="min-h-screen bg-muted text-foreground antialiased">
-    <header class="border-b border-border bg-background">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-        <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Weather station</a>
-        {{ primary_navigation('dashboard') }}
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
-          {% if view.last_update %}
-            <span>Updated {{ view.last_update.strftime('%b %d, %H:%M %Z') }}</span>
-          {% endif %}
-          {% if view.status_badge %}
-            {% if view.status_badge.tone == "stale" %}
-              <span class="rounded-md bg-destructive px-2 py-0.5 font-medium text-primary-foreground">{{ view.status_badge.label }}</span>
-            {% else %}
-              <span class="rounded-md border border-border px-2 py-0.5 font-medium">{{ view.status_badge.label }}</span>
+    <header class="bg-background">
+      <div class="mx-auto max-w-6xl px-4">
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+          <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Weather station</a>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+            {% if view.last_update %}
+              <span>Updated {{ view.last_update.strftime('%b %d, %H:%M %Z') }}</span>
             {% endif %}
-          {% endif %}
-          <form method="get" action="{{ url_for('dashboard') }}" role="group" aria-label="Temperature unit" class="inline-flex gap-1 rounded-lg bg-muted p-1">
-            {% if view.selected_sensor %}
-              <input type="hidden" name="sensor_id" value="{{ view.selected_sensor.sensor_id }}">
+            {% if view.status_badge %}
+              {% if view.status_badge.tone == "stale" %}
+                <span class="rounded-md bg-destructive px-2 py-0.5 font-medium text-primary-foreground">{{ view.status_badge.label }}</span>
+              {% else %}
+                <span class="rounded-md border border-border px-2 py-0.5 font-medium">{{ view.status_badge.label }}</span>
+              {% endif %}
             {% endif %}
-            {% if view.selected_property %}
-              <input type="hidden" name="property" value="{{ view.selected_property.key }}">
-            {% endif %}
-            {% for option in view.unit_options %}
-              <button type="submit" name="unit" value="{{ option.code }}" aria-pressed="{{ 'true' if option.is_selected else 'false' }}"
-                      class="rounded-md px-3 py-1 font-medium {{ 'bg-background text-foreground shadow-sm' if option.is_selected else 'hover:text-foreground' }}">{{ option.symbol }}</button>
-            {% endfor %}
-          </form>
+            <form method="get" action="{{ url_for('dashboard') }}" role="group" aria-label="Temperature unit" class="inline-flex gap-1 rounded-lg bg-muted p-1">
+              {% if view.selected_sensor %}
+                <input type="hidden" name="sensor_id" value="{{ view.selected_sensor.sensor_id }}">
+              {% endif %}
+              {% if view.selected_property %}
+                <input type="hidden" name="property" value="{{ view.selected_property.key }}">
+              {% endif %}
+              {% for option in view.unit_options %}
+                <button type="submit" name="unit" value="{{ option.code }}" aria-pressed="{{ 'true' if option.is_selected else 'false' }}"
+                        class="rounded-md px-3 py-2 text-sm font-medium {{ 'bg-background text-foreground shadow-sm' if option.is_selected else 'hover:text-foreground' }}">{{ option.symbol }}</button>
+              {% endfor %}
+            </form>
+          </div>
         </div>
+        {{ primary_navigation('dashboard') }}
       </div>
     </header>
 
@@ -45,13 +47,13 @@
       {% if view.has_multiple_sensors %}
         <form method="get" action="{{ url_for('dashboard') }}" class="flex gap-2 md:hidden">
           <label class="sr-only" for="sensor-select">Sensor</label>
-          <select id="sensor-select" name="sensor_id" onchange="this.form.submit()"
-                  class="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-2 text-sm">
+          <select id="sensor-select" name="sensor_id"
+                  class="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-3 text-sm">
             {% for entry in view.entries %}
-              <option value="{{ entry.sensor_id }}" {{ 'selected' if entry.is_selected }}>{{ entry.label }} ({{ entry.location_id }} · {{ entry.source }} · {{ entry.sensor_id }}){% if entry.is_stale %} - stale{% elif entry.value is none %} - no data{% endif %}</option>
+              <option value="{{ entry.sensor_id }}" {{ 'selected' if entry.is_selected }}>{{ entry.location_id }} · {{ entry.label }}{% if entry.is_stale %} - stale{% elif entry.value is none %} - no data{% endif %}</option>
             {% endfor %}
           </select>
-          <button type="submit" class="rounded-md border border-border bg-background px-3 py-2 text-sm font-medium">Show</button>
+          <button type="submit" class="rounded-md border border-border bg-background px-3 py-3 text-sm font-medium">Show</button>
         </form>
 
         <nav class="hidden flex-col gap-1 md:flex" aria-label="Sensors">
@@ -100,7 +102,7 @@
             <nav class="mt-4 flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1" aria-label="Measurements">
               {% for item in view.properties %}
                 {% set is_selected = item.key == view.selected_property.key %}
-                <a class="shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium {{ 'bg-background shadow-sm' if is_selected else 'text-muted-foreground hover:text-foreground' }}"
+                <a class="shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium {{ 'bg-background shadow-sm' if is_selected else 'text-muted-foreground hover:text-foreground' }}"
                    href="{{ url_for('dashboard', sensor_id=view.selected_sensor.sensor_id, property=item.key) }}"{% if is_selected %} aria-current="page"{% endif %}>{{ item.label }}</a>
               {% endfor %}
             </nav>

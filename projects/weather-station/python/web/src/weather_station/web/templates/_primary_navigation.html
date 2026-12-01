@@ -1,10 +1,10 @@
 {% macro primary_navigation(active) -%}
-  <nav class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-muted p-1 text-sm" aria-label="Primary navigation">
+  <nav class="flex border-b border-border" aria-label="Primary navigation">
     <a href="{{ url_for('dashboard') }}"
-       class="rounded-md px-3 py-3 font-medium {{ 'bg-background text-foreground shadow-sm' if active == 'dashboard' else 'text-muted-foreground hover:text-foreground' }}"
+       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'dashboard' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
        {% if active == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
     <a href="{{ url_for('health') }}"
-       class="rounded-md px-3 py-3 font-medium {{ 'bg-background text-foreground shadow-sm' if active == 'health' else 'text-muted-foreground hover:text-foreground' }}"
+       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'health' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
        {% if active == 'health' %}aria-current="page"{% endif %}>System health</a>
   </nav>
 {%- endmacro %}

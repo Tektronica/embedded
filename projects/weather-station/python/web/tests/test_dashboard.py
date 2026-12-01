@@ -253,13 +253,16 @@ class SensorLayoutTests(DashboardTestCase):
         self.assertEqual((entry.property_label, entry.unit), ("Pressure", "hPa"))
         self.assertAlmostEqual(entry.value or 0.0, 1013.0)
 
-    def test_one_sensor_hides_navigation(self) -> None:
+    def test_one_sensor_keeps_primary_navigation(self) -> None:
         self.add_am2302()
 
         page = self.client().get("/").data
 
         self.assertNotIn(b'aria-label="Sensors"', page)
         self.assertNotIn(b"sensor-select", page)
+        self.assertIn(b'aria-label="Primary navigation"', page)
+        self.assertEqual(page.count(b'aria-label="Primary navigation"'), 1)
+        self.assertIn(b">System health</a>", page)
 
     def test_many_sensors_render_sidebar_and_a_select(self) -> None:
         self.add_am2302()
@@ -269,7 +272,9 @@ class SensorLayoutTests(DashboardTestCase):
 
         self.assertIn('aria-label="Sensors"', page)
         self.assertIn('id="sensor-select"', page)
-        self.assertEqual(page.count('aria-current="page"'), 2)
+        self.assertIn("unassigned · Temperature and humidity", page)
+        self.assertEqual(page.count('aria-label="Primary navigation"'), 1)
+        self.assertEqual(page.count('aria-current="page"'), 3)
         self.assertEqual(page.count('href="/?sensor_id=bme280"'), 1)
 
     def test_empty_sensor_is_marked_no_data(self) -> None:
@@ -282,7 +287,7 @@ class SensorLayoutTests(DashboardTestCase):
         entry = next(item for item in view.entries if item.sensor_id == "empty-uv")
         self.assertIsNone(entry.value)
         self.assertIn("No data", page)
-        self.assertIn("(unassigned · local · empty-uv) - no data", page)
+        self.assertIn("unassigned · UV - no data", page)
 
     def test_property_tabs_mark_the_selected_one(self) -> None:
         self.add_am2302()

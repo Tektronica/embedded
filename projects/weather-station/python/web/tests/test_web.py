@@ -72,6 +72,10 @@ class WebApiTests(unittest.TestCase):
         self.assertIn(b"Temperature and humidity", dashboard.data)
         self.assertIn(b"21.5", dashboard.data)
         self.assertIn('aria-label="Temperature in °C'.encode(), dashboard.data)
+        self.assertIn(b'aria-label="Primary navigation"', dashboard.data)
+        self.assertIn(b'href="/health"', dashboard.data)
+        self.assertIn(b">Dashboard</a>", dashboard.data)
+        self.assertIn(b">System health</a>", dashboard.data)
 
     def test_sensor_without_recent_readings_is_marked_stale(self) -> None:
         connection = create_database(self.database_path)
@@ -176,7 +180,12 @@ class WebApiTests(unittest.TestCase):
         dashboard = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Read-only system health", response.data)
+        self.assertIn(b'aria-label="Primary navigation"', response.data)
+        self.assertIn(b'href="/"', response.data)
+        self.assertIn(b'aria-current="page"', response.data)
+        self.assertIn(b">Dashboard</a>", response.data)
+        self.assertIn(b">System health</a>", response.data)
+        self.assertIn(b"<h1 class=\"text-lg font-semibold\">System health</h1>", response.data)
         self.assertIn(b'aria-label="Sensor health"', response.data)
         self.assertIn(b"space-y-3 md:hidden", response.data)
         self.assertIn(b"hidden overflow-x-auto md:block", response.data)

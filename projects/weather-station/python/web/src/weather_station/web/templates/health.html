@@ -9,17 +9,20 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   </head>
   <body class="min-h-screen bg-muted text-foreground antialiased">
-    <header class="border-b border-border bg-background">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Weather station</a>
+    <header class="bg-background">
+      <div class="mx-auto max-w-6xl px-4">
+        <div class="flex items-center justify-between gap-3 py-3">
+          <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Weather station</a>
+        </div>
         {{ primary_navigation('health') }}
-        <span class="text-sm font-medium">Read-only system health</span>
       </div>
     </header>
 
     <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
       <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
-        <h1 class="text-lg font-semibold">Sensors</h1>
+        <h1 class="text-lg font-semibold">System health</h1>
+        <p class="mt-1 text-sm text-muted-foreground">Read-only status for registered sensors, data freshness, and systemd services.</p>
+        <h2 class="mt-4 text-lg font-semibold">Sensors</h2>
         <p class="mt-1 text-sm text-muted-foreground">Health is based on the latest stored measurement and configured freshness interval.</p>
         {% if sensors %}
           <ul class="mt-4 space-y-3 md:hidden" aria-label="Sensor health">
@@ -101,7 +104,6 @@
         </ul>
       </section>
 
-      <p class="text-sm text-muted-foreground"><a class="font-medium hover:text-foreground" href="{{ url_for('dashboard') }}">Back to dashboard</a></p>
     </main>
   </body>
 </html>
