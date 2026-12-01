@@ -122,7 +122,7 @@ class RemotePushHTTPServerTests(unittest.TestCase):
         self.assertEqual(len(set(sensor_ids.values())), 3)
         with closing(sqlite3.connect(self.database_path)) as connection:
             device = connection.execute(
-                "SELECT credential_hash FROM devices WHERE device_id = ?",
+                "SELECT credential_hash FROM nodes WHERE node_id = ?",
                 ("esp32-node-01",),
             ).fetchone()
         self.assertEqual(device[0], hashlib.sha256(credential.encode("utf-8")).hexdigest())

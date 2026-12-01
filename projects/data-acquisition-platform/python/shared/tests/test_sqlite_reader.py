@@ -63,7 +63,7 @@ class SQLiteMeasurementReaderTests(unittest.TestCase):
         with sqlite3.connect(self.path) as connection:
             connection.execute(
                 """
-                INSERT INTO devices (device_id, source, credential_hash, enabled, last_seen_at)
+                INSERT INTO nodes (node_id, source, credential_hash, enabled, last_contact_at)
                 VALUES ('node-01', 'remote', 'hash', 0, '2026-10-20T07:00:00+00:00')
                 """
             )

@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -51,7 +52,10 @@ class WebApiTests(unittest.TestCase):
         self.database_path = Path(self.temporary_directory.name) / "weather.sqlite3"
         config_path = Path(self.temporary_directory.name) / "config.json"
         config_path.write_text(json.dumps({"storage": {"database_path": str(self.database_path)}}))
-        app = create_app({"TESTING": True}, config_path)
+        app = create_app(
+            {"TESTING": True, "WEB_ADMIN_PASSWORD": None, "SECRET_KEY": None},
+            config_path,
+        )
         self.client = app.test_client()
 
     def tearDown(self) -> None:
@@ -64,7 +68,8 @@ class WebApiTests(unittest.TestCase):
 
         readings = self.client.get("/api/readings")
         series = self.client.get("/api/series/sensor-am2302?property=air-temperature")
-        dashboard = self.client.get("/")
+        dashboard = self.client.get("/streams")
+        overview = self.client.get("/")
 
         self.assertEqual(readings.status_code, 200)
         self.assertEqual(readings.json[0]["measurement"]["value"], 294.65)
@@ -72,17 +77,17 @@ class WebApiTests(unittest.TestCase):
         self.assertIn(b"Temperature and humidity", dashboard.data)
         self.assertIn(b"21.5", dashboard.data)
         self.assertIn('aria-label="Temperature in °C'.encode(), dashboard.data)
-        self.assertIn(b'aria-label="Primary navigation"', dashboard.data)
-        self.assertIn(b'href="/health"', dashboard.data)
-        self.assertIn(b">Dashboard</a>", dashboard.data)
-        self.assertIn(b">System health</a>", dashboard.data)
+        self.assertIn(b'aria-label="Primary navigation"', overview.data)
+        self.assertIn(b'href="/operations"', overview.data)
+        self.assertIn(b">Overview</a>", overview.data)
+        self.assertIn(b">Streams</a>", overview.data)
 
     def test_sensor_without_recent_readings_is_marked_stale(self) -> None:
         connection = create_database(self.database_path)
         insert_reading(connection, 294.65, timedelta(minutes=6))
         connection.close()
 
-        dashboard = self.client.get("/")
+        dashboard = self.client.get("/streams")
 
         self.assertIn(b"1 of 1 stale", dashboard.data)
         self.assertIn(b"(stale)", dashboard.data)
@@ -93,7 +98,79 @@ class WebApiTests(unittest.TestCase):
         response = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Waiting for data", response.data)
+        self.assertIn(b"Overview", response.data)
+        self.assertIn(b"No devices are registered", response.data)
+
+    def test_generic_device_observations_do_not_break_legacy_dashboard(self) -> None:
+        connection = create_database(self.database_path)
+        connection.execute(
+            "INSERT INTO nodes (node_id, source) VALUES ('camera-node', 'remote')"
+        )
+        connection.execute(
+            """
+            INSERT INTO devices (device_id, node_id, device_type)
+            VALUES ('camera-01', 'camera-node', 'camera')
+            """
+        )
+        stream_id = f"{'camera-01'.encode().hex().upper()}:{'frame-rate'.encode().hex().upper()}"
+        connection.execute(
+            """
+            INSERT INTO streams (stream_id, device_id, stream_key, value_type, unit)
+            VALUES (?, 'camera-01', 'frame-rate', 'number', 'fps')
+            """,
+            (stream_id,),
+        )
+        connection.execute(
+            """
+            INSERT INTO observations
+                (id, stream_id, observed_at, received_at, value_json, value_number, quality)
+            VALUES (?, ?, '2026-12-01T12:00:00+00:00',
+                    '2026-12-01T12:00:01+00:00', '30', 30, 'valid')
+            """,
+            (str(uuid4()), stream_id),
+        )
+        connection.execute(
+            """
+            INSERT INTO events
+                (event_id, node_id, device_id, event_type, occurred_at, received_at,
+                 schema_version, payload_json)
+            VALUES (?, 'camera-node', 'camera-01', 'capture.completed',
+                    '2026-12-01T12:00:00+00:00', '2026-12-01T12:00:01+00:00', 1,
+                    '{"frames":1}')
+            """,
+            (str(uuid4()),),
+        )
+        connection.execute(
+            """
+            INSERT INTO artifacts
+                (artifact_id, node_id, device_id, media_type, uri, observed_at,
+                 received_at, metadata_json)
+            VALUES (?, 'camera-node', 'camera-01', 'image/jpeg',
+                    'file:///captures/frame.jpg', '2026-12-01T12:00:00+00:00',
+                    '2026-12-01T12:00:01+00:00', '{}')
+            """,
+            (str(uuid4()),),
+        )
+        connection.execute(
+            "UPDATE nodes SET last_contact_at = ? WHERE node_id = 'camera-node'",
+            ("2026-12-01T12:00:01+00:00",),
+        )
+        connection.commit()
+        connection.close()
+
+        self.assertEqual(self.client.get("/").status_code, 200)
+        overview = self.client.get("/").data
+        self.assertIn(b"camera-01", overview)
+        self.assertIn(b"Recent observations", overview)
+        self.assertIn(b">30 <", overview)
+        self.assertIn(b">fps</span>", overview)
+        self.assertIn(b"Last contact Dec 01", overview)
+        self.assertIn(b"capture.completed", overview)
+        self.assertIn(b"image/jpeg", overview)
+        self.assertIn(b"file:///captures/frame.jpg", overview)
+        self.assertEqual(self.client.get("/streams").status_code, 200)
+        self.assertEqual(self.client.get("/operations").status_code, 200)
+        self.assertEqual(self.client.get("/health").status_code, 404)
 
     def test_missing_database_returns_service_unavailable(self) -> None:
         response = self.client.get("/api/readings")
@@ -112,17 +189,22 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json["error"]["code"], "schema_version_mismatch")
 
-    def test_web_exposes_no_write_endpoints(self) -> None:
+    def test_web_exposes_no_measurement_write_endpoints(self) -> None:
         create_database(self.database_path).close()
 
         self.assertEqual(self.client.post("/api/readings", json={}).status_code, 405)
         self.assertEqual(self.client.post("/api/sensors", json={}).status_code, 404)
-        self.assertEqual(self.client.post("/health").status_code, 405)
+        self.assertEqual(
+            self.client.post("/configuration/devices/device-01").status_code, 404
+        )
+        self.assertEqual(self.client.post("/operations").status_code, 405)
+        self.assertEqual(self.client.get("/operations").status_code, 200)
+        self.assertEqual(self.client.get("/login").status_code, 404)
 
     def test_health_page_shows_sensor_location_device_and_systemd_status(self) -> None:
         connection = create_database(self.database_path)
         connection.execute(
-            "INSERT INTO devices (device_id, source, enabled, last_seen_at) "
+            "INSERT INTO nodes (node_id, source, enabled, last_contact_at) "
             "VALUES ('node-01', 'remote', 1, '2026-10-20T07:00:00+00:00')"
         )
         connection.execute(
@@ -137,7 +219,7 @@ class WebApiTests(unittest.TestCase):
             "VALUES ('sensor-local-no-data', 'temperature_humidity')"
         )
         connection.execute(
-            "INSERT INTO devices (device_id, source, enabled) VALUES ('node-disabled', 'remote', 0)"
+            "INSERT INTO nodes (node_id, source, enabled) VALUES ('node-disabled', 'remote', 0)"
         )
         connection.execute(
             """
@@ -176,16 +258,16 @@ class WebApiTests(unittest.TestCase):
         connection.commit()
         connection.close()
 
-        response = self.client.get("/health")
+        response = self.client.get("/operations")
         dashboard = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'aria-label="Primary navigation"', response.data)
         self.assertIn(b'href="/"', response.data)
         self.assertIn(b'aria-current="page"', response.data)
-        self.assertIn(b">Dashboard</a>", response.data)
-        self.assertIn(b">System health</a>", response.data)
-        self.assertIn(b"<h1 class=\"text-lg font-semibold\">System health</h1>", response.data)
+        self.assertIn(b">Overview</a>", response.data)
+        self.assertIn(b">Streams</a>", response.data)
+        self.assertIn(b"<h1 class=\"text-lg font-semibold\">Operations</h1>", response.data)
         self.assertIn(b'aria-label="Device health"', response.data)
         self.assertIn(b"space-y-3 md:hidden", response.data)
         self.assertIn(b"hidden overflow-x-auto md:block", response.data)
@@ -193,11 +275,12 @@ class WebApiTests(unittest.TestCase):
         self.assertIn(b"node-01", response.data)
         self.assertIn(b"sensor-local-no-data", response.data)
         self.assertIn(b"Reporting", response.data)
-        self.assertIn(b"No data", response.data)
+        self.assertIn(b"No observations", response.data)
         self.assertIn(b"Stale", response.data)
         self.assertIn(b"Disabled", response.data)
         self.assertIn(b"Services and timers", response.data)
-        self.assertIn(b"weather-acquisition.service", response.data)
+        self.assertIn(b"data-acquisition.service", response.data)
+        self.assertNotIn(b"weather-acquisition.service", response.data)
         self.assertIn(b"greenhouse", dashboard.data)
         self.assertIn(b"node-01", dashboard.data)
 
@@ -219,7 +302,10 @@ class StatusConfigTests(unittest.TestCase):
 
     def _create(self, document: Any) -> Flask:
         self.path.write_text(json.dumps(document))
-        return create_app({"TESTING": True}, self.path)
+        return create_app(
+            {"TESTING": True, "WEB_ADMIN_PASSWORD": None, "SECRET_KEY": None},
+            self.path,
+        )
 
     def test_stale_after_defaults_to_five_minutes(self) -> None:
         app = self._create({})
@@ -253,6 +339,148 @@ class StatusConfigTests(unittest.TestCase):
     def test_status_section_must_be_an_object(self) -> None:
         with self.assertRaisesRegex(InvalidStatusConfiguration, "must be an object"):
             self._create({"status": 5})
+
+
+class MetadataEditingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = TemporaryDirectory()
+        self.database_path = Path(self.directory.name) / "platform.sqlite3"
+        config_path = Path(self.directory.name) / "config.json"
+        config_path.write_text(json.dumps({"storage": {"database_path": str(self.database_path)}}))
+        app = create_app(
+            {
+                "TESTING": True,
+                "WEB_ADMIN_PASSWORD": "a-long-test-password",
+                "SECRET_KEY": "test-session-secret-key-that-is-long-enough",
+            },
+            config_path,
+        )
+        self.client = app.test_client()
+        connection = create_database(self.database_path)
+        connection.execute(
+            "INSERT INTO nodes (node_id, source) VALUES ('node-01', 'remote')"
+        )
+        connection.execute(
+            """
+            INSERT INTO devices (device_id, node_id, device_type, location_id)
+            VALUES ('device-01', 'node-01', 'camera', 'unassigned')
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO devices
+                (device_id, node_id, device_type, display_name, location_id)
+            VALUES ('device-02', 'node-01', 'camera', 'Camera', 'back-room')
+            """
+        )
+        connection.commit()
+        connection.close()
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    @staticmethod
+    def _csrf(response: Any) -> str:
+        match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
+        if match is None:
+            raise AssertionError("Login form did not contain a CSRF token")
+        return match.group(1).decode("ascii")
+
+    def test_metadata_edits_require_authentication_and_csrf(self) -> None:
+        response = self.client.post(
+            "/configuration/devices/device-01",
+            data={"display_name": "Camera", "location_id": "entry"},
+        )
+        self.assertEqual(response.status_code, 401)
+
+        login_page = self.client.get("/login")
+        csrf = self._csrf(login_page)
+        self.assertEqual(
+            self.client.post(
+                "/login",
+                data={"password": "incorrect-password", "csrf_token": csrf},
+            ).status_code,
+            401,
+        )
+        login = self.client.post(
+            "/login",
+            data={"password": "a-long-test-password", "csrf_token": csrf},
+        )
+        self.assertEqual(login.status_code, 303)
+
+        self.assertEqual(
+            self.client.post(
+                "/configuration/devices/device-01",
+                data={"display_name": "Camera", "location_id": "entry"},
+            ).status_code,
+            400,
+        )
+        overview = self.client.get("/")
+        csrf = self._csrf(overview)
+        node_update = self.client.post(
+            "/configuration/nodes/node-01",
+            data={
+                "display_name": "Acquisition node",
+                "location_id": "utility-room",
+                "csrf_token": csrf,
+            },
+        )
+        self.assertEqual(node_update.status_code, 303)
+        updated = self.client.post(
+            "/configuration/devices/device-01",
+            data={
+                "display_name": "Camera",
+                "location_id": "entry",
+                "csrf_token": csrf,
+            },
+        )
+        self.assertEqual(updated.status_code, 303)
+        overview_data = self.client.get("/").data
+        self.assertIn(b"Camera", overview_data)
+        self.assertIn(b"device-01", overview_data)
+        self.assertIn(b"device-02", overview_data)
+        self.assertIn(b"Acquisition node", overview_data)
+        self.assertIn(b"utility-room", overview_data)
+        connection = sqlite3.connect(self.database_path)
+        try:
+            node = connection.execute(
+                "SELECT display_name, location_id FROM nodes WHERE node_id = 'node-01'"
+            ).fetchone()
+            device = connection.execute(
+                "SELECT display_name, location_id FROM devices WHERE device_id = 'device-01'"
+            ).fetchone()
+        finally:
+            connection.close()
+        self.assertEqual(node, ("Acquisition node", "utility-room"))
+        self.assertEqual(device, ("Camera", "entry"))
+
+    def test_blank_metadata_resets_to_system_identity_and_unassigned(self) -> None:
+        login_page = self.client.get("/login")
+        self.client.post(
+            "/login",
+            data={
+                "password": "a-long-test-password",
+                "csrf_token": self._csrf(login_page),
+            },
+        )
+        csrf = self._csrf(self.client.get("/"))
+        response = self.client.post(
+            "/configuration/nodes/node-01",
+            data={"display_name": " ", "location_id": "", "csrf_token": csrf},
+        )
+
+        self.assertEqual(response.status_code, 303)
+        connection = sqlite3.connect(self.database_path)
+        try:
+            node = connection.execute(
+                "SELECT display_name, location_id FROM nodes WHERE node_id = 'node-01'"
+            ).fetchone()
+        finally:
+            connection.close()
+        self.assertEqual(node, (None, "unassigned"))
+        overview = self.client.get("/").data
+        self.assertIn(b"node-01", overview)
+        self.assertIn(b"unassigned", overview)
 
 
 if __name__ == "__main__":

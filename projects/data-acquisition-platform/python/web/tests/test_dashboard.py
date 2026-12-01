@@ -78,13 +78,13 @@ class UnitPrecedenceTests(DashboardTestCase):
         self.add_am2302()
 
     def test_config_default_applies_without_query_or_cookie(self) -> None:
-        response = self.client({"temperature_unit": "fahrenheit"}).get("/")
+        response = self.client({"temperature_unit": "fahrenheit"}).get("/streams")
 
         self.assertIn(b"68.0", response.data)
         self.assertIn("Temperature in °F".encode(), response.data)
 
     def test_default_is_celsius(self) -> None:
-        response = self.client().get("/")
+        response = self.client().get("/streams")
 
         self.assertIn(b"20.0", response.data)
         self.assertIn("Temperature in °C".encode(), response.data)
@@ -93,32 +93,32 @@ class UnitPrecedenceTests(DashboardTestCase):
         client = self.client({"temperature_unit": "celsius"})
         client.set_cookie("unit", "f")
 
-        self.assertIn("Temperature in °F".encode(), client.get("/").data)
+        self.assertIn("Temperature in °F".encode(), client.get("/streams").data)
 
     def test_query_beats_cookie(self) -> None:
         client = self.client({"temperature_unit": "fahrenheit"})
         client.set_cookie("unit", "f")
 
-        self.assertIn("Temperature in °C".encode(), client.get("/?unit=c").data)
+        self.assertIn("Temperature in °C".encode(), client.get("/streams?unit=c").data)
 
     def test_invalid_query_falls_back_to_cookie_without_setting_one(self) -> None:
         client = self.client()
         client.set_cookie("unit", "f")
 
-        response = client.get("/?unit=kelvin")
+        response = client.get("/streams?unit=kelvin")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("Temperature in °F".encode(), response.data)
         self.assertNotIn("Set-Cookie", response.headers)
 
     def test_invalid_query_falls_back_to_config_default(self) -> None:
-        response = self.client({"temperature_unit": "fahrenheit"}).get("/?unit=")
+        response = self.client({"temperature_unit": "fahrenheit"}).get("/streams?unit=")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("Temperature in °F".encode(), response.data)
 
     def test_valid_query_sets_a_year_long_lax_cookie_and_varies_on_cookie(self) -> None:
-        response = self.client().get("/?unit=f")
+        response = self.client().get("/streams?unit=f")
 
         cookie = response.headers["Set-Cookie"]
         self.assertIn("unit=f", cookie)
@@ -127,7 +127,7 @@ class UnitPrecedenceTests(DashboardTestCase):
         self.assertIn("Cookie", response.headers["Vary"])
 
     def test_no_query_sets_no_cookie(self) -> None:
-        self.assertNotIn("Set-Cookie", self.client().get("/").headers)
+        self.assertNotIn("Set-Cookie", self.client().get("/streams").headers)
 
     def test_api_series_stays_si_under_fahrenheit(self) -> None:
         client = self.client({"temperature_unit": "fahrenheit"})
@@ -186,7 +186,7 @@ class StatusBadgeTests(DashboardTestCase):
         self.add_am2302()
 
         view = self.assemble()
-        page = self.client().get("/").data
+        page = self.client().get("/streams").data
 
         self.assertIsNone(view.status_badge)
         self.assertIn(b"Updated", page)
@@ -202,7 +202,7 @@ class StatusBadgeTests(DashboardTestCase):
 
         assert badge is not None
         self.assertEqual((badge.tone, badge.label), ("stale", "2 of 3 stale"))
-        self.assertIn(b"2 of 3 stale", self.client().get("/").data)
+        self.assertIn(b"2 of 3 stale", self.client().get("/streams").data)
 
     def test_retired_sensor_stays_stale_in_the_list_but_not_in_the_badge(self) -> None:
         self.add_am2302()
@@ -256,33 +256,33 @@ class SensorLayoutTests(DashboardTestCase):
     def test_one_sensor_keeps_primary_navigation(self) -> None:
         self.add_am2302()
 
-        page = self.client().get("/").data
+        page = self.client().get("/streams").data
 
         self.assertNotIn(b'aria-label="Devices"', page)
         self.assertNotIn(b"sensor-select", page)
         self.assertIn(b'aria-label="Primary navigation"', page)
         self.assertEqual(page.count(b'aria-label="Primary navigation"'), 1)
-        self.assertIn(b">System health</a>", page)
+        self.assertIn(b">Operations</a>", page)
 
     def test_many_sensors_render_sidebar_and_a_select(self) -> None:
         self.add_am2302()
         add_reading(self.connection, "bme280", "pressure", PRESSURE, 101300.0, timedelta(minutes=1))
 
-        page = self.client().get("/").data.decode()
+        page = self.client().get("/streams").data.decode()
 
         self.assertIn('aria-label="Devices"', page)
         self.assertIn('id="sensor-select"', page)
         self.assertIn("unassigned · Temperature and humidity", page)
         self.assertEqual(page.count('aria-label="Primary navigation"'), 1)
         self.assertEqual(page.count('aria-current="page"'), 3)
-        self.assertEqual(page.count('href="/?sensor_id=bme280"'), 1)
+        self.assertEqual(page.count('href="/streams?sensor_id=bme280"'), 1)
 
     def test_empty_sensor_is_marked_no_data(self) -> None:
         self.add_am2302()
         register_empty(self.connection, "empty-uv", "uv")
 
         view = self.assemble()
-        page = self.client().get("/").data.decode()
+        page = self.client().get("/streams").data.decode()
 
         entry = next(item for item in view.entries if item.sensor_id == "empty-uv")
         self.assertIsNone(entry.value)
@@ -292,7 +292,7 @@ class SensorLayoutTests(DashboardTestCase):
     def test_property_tabs_mark_the_selected_one(self) -> None:
         self.add_am2302()
 
-        page = self.client().get(f"/?sensor_id={AM2302_ID}&property=relative-humidity").data.decode()
+        page = self.client().get(f"/streams?sensor_id={AM2302_ID}&property=relative-humidity").data.decode()
 
         tabs = re.search(r'<nav[^>]*aria-label="Data properties".*?</nav>', page, re.S)
         assert tabs is not None
@@ -305,7 +305,7 @@ class UnitToggleTests(DashboardTestCase):
     def test_toggle_marks_the_active_unit_and_preserves_the_selection(self) -> None:
         self.add_am2302()
 
-        page = self.client().get(f"/?sensor_id={AM2302_ID}&property=relative-humidity&unit=f").data.decode()
+        page = self.client().get(f"/streams?sensor_id={AM2302_ID}&property=relative-humidity&unit=f").data.decode()
 
         form = re.search(r'<form[^>]*aria-label="Display units".*?</form>', page, re.S)
         assert form is not None

@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from data_acquisition.shared.db.sqlite_writer import SQLiteMeasurementWriter
-from data_acquisition.shared.db import SCHEMA_VERSION
+from data_acquisition.shared.db import SCHEMA_VERSION, legacy_schema_sql
 from data_acquisition.shared.errors import MeasurementIdentityConflict, SensorRegistrationConflict
 from data_acquisition.shared.measurements import Measurement
 from data_acquisition.shared.registry import TEMPERATURE
@@ -79,7 +79,7 @@ class DeleteObservedBeforeTests(unittest.TestCase):
 
         with sqlite3.connect(self.path) as connection:
             row = connection.execute(
-                "SELECT last_seen_at FROM devices WHERE device_id = 'local:rpi-station'"
+                "SELECT last_contact_at FROM nodes WHERE node_id = 'local:rpi-station'"
             ).fetchone()
         self.assertIsNotNone(row[0])
 
@@ -313,7 +313,7 @@ class DeleteObservedBeforeTests(unittest.TestCase):
         with sqlite3.connect(legacy_path) as connection:
             version = connection.execute("SELECT version FROM schema_version").fetchone()[0]
             device = connection.execute(
-                "SELECT device_id, credential_hash, enabled FROM devices WHERE source = 'remote'"
+                "SELECT node_id, credential_hash, enabled FROM nodes WHERE source = 'remote'"
             ).fetchone()
             sensor = connection.execute(
                 "SELECT device_id, device_sensor_key FROM sensors WHERE source = 'remote'"
@@ -368,7 +368,7 @@ class DeleteObservedBeforeTests(unittest.TestCase):
         with sqlite3.connect(legacy_path) as connection:
             version = connection.execute("SELECT version FROM schema_version").fetchone()[0]
             columns = {
-                row[1] for row in connection.execute("PRAGMA table_info(sensors)")
+                row[1] for row in connection.execute("PRAGMA table_info(devices)")
             }
             sensor = connection.execute(
                 "SELECT sensor_id, location_id, display_name FROM sensors"
@@ -376,6 +376,105 @@ class DeleteObservedBeforeTests(unittest.TestCase):
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertIn("display_name", columns)
         self.assertEqual(sensor, ("ambient-01", "unassigned", None))
+
+    def test_existing_version_four_database_migrates_measurements_to_observations(self) -> None:
+        legacy_path = Path(self.directory.name) / "legacy-v4.sqlite3"
+        with sqlite3.connect(legacy_path) as connection:
+            connection.executescript(legacy_schema_sql())
+            connection.execute("INSERT INTO schema_version (version) VALUES (4)")
+            connection.execute(
+                """
+                INSERT INTO sensors
+                    (sensor_id, sensor_type, source, device_id, location_id, display_name)
+                VALUES ('sensor-am2302', 'temperature_humidity', 'local',
+                        'local:rpi-station', 'greenhouse', 'Ambient')
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO measurements
+                    (id, created_at, observed_at, sensor_id, property_id, value, unit, quality, uncertainty)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'valid', NULL)
+                """,
+                (
+                    "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
+                    "2026-01-10T12:05:00+00:00",
+                    "2026-01-10T12:00:00+00:00",
+                    "sensor-am2302",
+                    TEMPERATURE.property_id,
+                    294.65,
+                    TEMPERATURE.si_unit,
+                ),
+            )
+
+        SQLiteMeasurementWriter(legacy_path)
+
+        with sqlite3.connect(legacy_path) as connection:
+            version = connection.execute("SELECT version FROM schema_version").fetchone()[0]
+            row = connection.execute(
+                """
+                SELECT o.id, o.observed_at, o.received_at, o.value_number,
+                       s.stream_key, s.unit, d.display_name, n.node_id
+                FROM observations AS o
+                JOIN streams AS s USING (stream_id)
+                JOIN devices AS d USING (device_id)
+                JOIN nodes AS n USING (node_id)
+                """
+            ).fetchone()
+        self.assertEqual(version, SCHEMA_VERSION)
+        self.assertEqual(
+            row,
+            (
+                "064c253e-fca2-4c5c-90d8-6f7a43d451b1",
+                "2026-01-10T12:00:00+00:00",
+                "2026-01-10T12:05:00+00:00",
+                294.65,
+                TEMPERATURE.property_id,
+                TEMPERATURE.si_unit,
+                "Ambient",
+                "local:rpi-station",
+            ),
+        )
+
+    def test_existing_version_five_database_adds_node_metadata_without_data_loss(self) -> None:
+        legacy_path = Path(self.directory.name) / "legacy-v5.sqlite3"
+        connection = sqlite3.connect(legacy_path)
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE schema_version (version INTEGER NOT NULL);
+                INSERT INTO schema_version VALUES (5);
+                CREATE TABLE nodes (
+                    node_id TEXT PRIMARY KEY, source TEXT NOT NULL,
+                    credential_hash TEXT UNIQUE, enabled INTEGER NOT NULL DEFAULT 1,
+                    last_contact_at TEXT
+                );
+                INSERT INTO nodes VALUES (
+                    'node-01', 'remote', NULL, 1, '2026-02-01T12:00:00+00:00'
+                );
+                """
+            )
+        finally:
+            connection.close()
+
+        SQLiteMeasurementWriter(legacy_path)
+
+        connection = sqlite3.connect(legacy_path)
+        try:
+            version = connection.execute("SELECT version FROM schema_version").fetchone()[0]
+            row = connection.execute(
+                """
+                SELECT node_id, last_contact_at, display_name, location_id
+                FROM nodes WHERE node_id = 'node-01'
+                """
+            ).fetchone()
+        finally:
+                connection.close()
+        self.assertEqual(version, SCHEMA_VERSION)
+        self.assertEqual(
+            row,
+            ("node-01", "2026-02-01T12:00:00+00:00", None, "unassigned"),
+        )
 
 
 if __name__ == "__main__":

@@ -186,7 +186,7 @@ class MainTests(unittest.TestCase):
     def test_send_failure_exits_non_zero(self) -> None:
         with (
             mock.patch.object(boot.NotificationSettings, "from_config"),
-            mock.patch.object(boot, "SQLiteMeasurementReader"),
+            mock.patch.object(boot, "SQLiteRecordReader"),
             mock.patch.object(boot, "run_boot", return_value=False),
             self.assertRaises(SystemExit) as raised,
         ):
