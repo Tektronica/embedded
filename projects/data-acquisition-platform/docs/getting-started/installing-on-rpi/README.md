@@ -38,7 +38,7 @@ cp -n .env.example .env
 cp -n config.example.json config.json
 ```
 
-Edit `.env` to add the SMTP credentials. Edit `config.json` to set `email.recipients` and review `sensors.devices` against the connected hardware. `./init.sh` creates both files when they are missing, so this step also happens on the first deploy. See [Configure sensors](../../hardware-configuration/sensor-configuration/README.md).
+Edit `.env` to add SMTP credentials and set `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` for dashboard access. Edit `config.json` to set `email.recipients` and review `sensors.devices` against the connected hardware. `./init.sh` creates both files when they are missing, so this step also happens on the first deploy. See [Configure sensors](../../hardware-configuration/sensor-configuration/README.md).
 
 ## 4. Deploy
 

@@ -2,6 +2,31 @@
 
 Before deploying, make an off-device backup of `.env`, `config.json`, and the configured SQLite database. See [Back up and restore](../../operations/backup-and-restore/README.md) for a consistent SQLite copy.
 
+## Switch an existing sparse checkout
+
+The earlier Pi install selected `projects/weather-station` as its sparse-checkout path. `git pull` updates commits but does not change that selection. From the repository root, switch the checkout to the current project:
+
+```bash
+cd ~/embedded
+git pull --ff-only
+git sparse-checkout set projects/data-acquisition-platform
+```
+
+Copy the ignored runtime configuration and default database into the new project directory. Keep the old copy until the new deployment and database have been verified:
+
+```bash
+old=~/embedded/projects/weather-station/python
+new=~/embedded/projects/data-acquisition-platform/python
+mkdir -p "$new/instance"
+if [ -f "$old/.env" ]; then cp -n "$old/.env" "$new/.env"; fi
+if [ -f "$old/config.json" ]; then cp -n "$old/config.json" "$new/config.json"; fi
+if [ -d "$old/instance" ]; then cp -an "$old/instance/." "$new/instance/"; fi
+```
+
+If `storage.database_path` points outside `instance/`, copy that database to the same relative path under the new Python directory. Do not copy `.venv` or `.deploy`; deployment creates a fresh runtime.
+
+Make sure the copied `.env` has `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` set. All three are required to access the dashboard; the session secret must be at least 32 characters.
+
 Run the update as the service user from the project directory:
 
 ```bash
@@ -19,8 +44,14 @@ Check the current units and dashboard:
 
 ```bash
 sudo systemctl --no-pager --full status data-acquisition.service data-acquisition-web.service data-acquisition-digest.timer data-acquisition-alarm.timer
-curl -fsS -o /dev/null -w 'overview HTTP %{http_code}\n' http://127.0.0.1:5000/
+curl -fsS -o /dev/null -w 'login HTTP %{http_code}\n' http://127.0.0.1:5000/login
 sudo journalctl -b -u data-acquisition.service -u data-acquisition-web.service --no-pager | tail -60
 ```
 
 Confirm acquisition and web are active and records continue to arrive. Then reboot and repeat the checks to verify startup supervision.
+
+After confirming the new checkout and database work, remove the old checkout and its obsolete runtime files:
+
+```bash
+rm -rf ~/embedded/projects/weather-station
+```
