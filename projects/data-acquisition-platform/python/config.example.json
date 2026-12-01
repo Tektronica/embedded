@@ -1,0 +1,25 @@
+{
+  "storage": {
+    "database_path": "instance/platform.sqlite3"
+  },
+  "sensors": {
+    "interval_seconds": 60,
+    "retention_days": 30,
+    "devices": []
+  },
+  "ingestion": {
+    "host": "0.0.0.0",
+    "port": 8765
+  },
+  "status": {
+    "stale_after_minutes": 5
+  },
+  "display": {
+    "temperature_unit": "celsius"
+  },
+  "email": {
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 465,
+    "recipients": ["you@example.com"]
+  }
+}

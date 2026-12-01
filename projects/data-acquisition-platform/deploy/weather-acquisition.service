@@ -1,0 +1,14 @@
+[Unit]
+Description=Data acquisition platform collection service
+Wants=time-sync.target
+After=network.target time-sync.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/embedded/projects/data-acquisition-platform/python
+ExecStart=/home/pi/embedded/projects/data-acquisition-platform/python/.venv/bin/python -m data_acquisition.acquisition
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

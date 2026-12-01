@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "data-acquisition-notifications"
+version = "0.1.0"
+description = "Periodic platform summaries and threshold notifications, sent by email"
+requires-python = ">=3.12"
+dependencies = ["data-acquisition-shared"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

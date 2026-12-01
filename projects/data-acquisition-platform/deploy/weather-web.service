@@ -1,0 +1,13 @@
+[Unit]
+Description=Data acquisition platform dashboard
+After=network.target weather-acquisition.service
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/embedded/projects/data-acquisition-platform/python
+ExecStart=/home/pi/embedded/projects/data-acquisition-platform/python/.venv/bin/waitress-serve --call --host=0.0.0.0 --port=5000 data_acquisition.web.app:create_app
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

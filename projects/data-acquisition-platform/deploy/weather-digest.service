@@ -1,0 +1,8 @@
+[Unit]
+Description=Data acquisition platform daily summary email
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/home/pi/embedded/projects/data-acquisition-platform/python
+ExecStart=/home/pi/embedded/projects/data-acquisition-platform/python/.venv/bin/python -m data_acquisition.notifications

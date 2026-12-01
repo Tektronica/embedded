@@ -28,6 +28,10 @@ fp-info-cache
 .env
 .env.*
 !.env.example
+/projects/data-acquisition-platform/python/config.json
+/projects/data-acquisition-platform/python/.deploy/
+# Preserve ignored state during the one-time project-directory migration.
+/projects/weather-station/python/.env
 /projects/weather-station/python/config.json
 /projects/weather-station/python/.deploy/
 secrets.h
