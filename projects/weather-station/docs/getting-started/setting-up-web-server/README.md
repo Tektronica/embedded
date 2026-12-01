@@ -4,7 +4,7 @@ The web package is read-only. It serves the dashboard and API from the SQLite fi
 
 ## System health
 
-Open `http://<hostname>.local:5000/health` for a read-only view of registered sensors, location, source, device last-seen time, measurement freshness, and the weather-station systemd services and timers. Configuration and restart actions remain CLI/SSH operations; the page has no database write or service-control endpoints.
+Open the dashboard at `http://<hostname>.local:5000` and select **System health** in the primary navigation. The page shows registered sensors, location, source, device last-seen time, measurement freshness, and the weather-station systemd services and timers. Configuration and restart actions remain CLI/SSH operations; the page has no database write or service-control endpoints.
 
 ## Run manually
 
