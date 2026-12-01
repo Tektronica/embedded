@@ -1,6 +1,6 @@
 # Email Digest
 
-`data-acquisition-digest.timer` runs `data-acquisition-digest.service` every day at 07:00. The service sends one email, then exits. For each enabled sensor it lists the latest reading, the 24-hour minimum and maximum, the change since the same time yesterday, and 7-day daily minimums and maximums. Sensor headings include their registered location and ID; disabled remote devices are omitted. It reads `email` settings from `config.json` and `SMTP_USER` and `SMTP_PASSWORD` from `.env`, both in `projects/data-acquisition-platform/python`.
+`data-acquisition-digest.timer` runs `data-acquisition-digest.service` every day at 07:00. The service sends one email, then exits. For each enabled instrument it lists the latest observation, the 24-hour minimum and maximum, the change since the same time yesterday, and 7-day daily minimums and maximums. Instrument headings include their registered location and ID; instruments on disabled remote nodes are omitted. It reads `email` settings from `config.json` and `SMTP_USER` and `SMTP_PASSWORD` from `.env`, both in `projects/data-acquisition-platform/python`.
 
 Temperature readings use `display.temperature_unit` as the primary unit. When the setting is Celsius, the digest also shows Fahrenheit in parentheses; when it is Fahrenheit, it also shows Celsius. Other properties keep their normal units and do not show an alternate scale.
 
@@ -89,4 +89,4 @@ sudo journalctl -u data-acquisition-digest.service -n 20 --no-pager
 
 ## Without SMTP settings
 
-The digest needs `email.smtp_host` and `email.recipients` in `config.json`, and `SMTP_USER` and `SMTP_PASSWORD` in `.env`. If they're missing or still hold the example placeholders, each run fails and the unit shows `failed`. The sensors and web services don't read SMTP settings and keep running. Turn the timer off until the settings are filled in. See [Troubleshooting](../troubleshooting/README.md#digest-email-fails).
+The digest needs `email.smtp_host` and `email.recipients` in `config.json`, and `SMTP_USER` and `SMTP_PASSWORD` in `.env`. If they're missing or still hold the example placeholders, each run fails and the unit shows `failed`. Acquisition and web services don't read SMTP settings and keep running. Turn the timer off until the settings are filled in. See [Troubleshooting](../troubleshooting/README.md#digest-email-fails).

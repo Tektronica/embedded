@@ -4,11 +4,11 @@
 
 ## What it sends
 
-The email lists the start time, the newest reading stored before that start, and the gap between them:
+The email lists the start time, the newest observation stored before that start, and the gap between them:
 
 ```
 The data acquisition platform started at 2026-10-21 14:00 EST.
-Last reading before the start: 2026-10-21 10:48 EST (sensor-am2302).
+Last observation before the start: 2026-10-21 10:48 EST (ambient-outdoor-01).
 Offline for about 3 h 12 min.
 ```
 
@@ -20,7 +20,7 @@ The unit runs once per boot, after the network and the clock sync are up. `deplo
 
 ## How the gap is computed
 
-The start time is the current time minus the system uptime from `/proc/uptime`. The last reading is the newest `observed_at` below that start time across all sensors. The gap is the difference, rounded to the minute and shown as minutes, hours, or days.
+The start time is the current time minus the system uptime from `/proc/uptime`. The last observation is the newest `observed_at` below that start time across all instruments. The gap is the difference, rounded to the minute and shown as minutes, hours, or days.
 
 ## Limits
 

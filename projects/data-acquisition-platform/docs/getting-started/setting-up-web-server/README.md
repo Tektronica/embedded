@@ -1,16 +1,16 @@
 # Set Up Web Server
 
-The web package reads observations and records from the acquisition database. Dashboard access requires the operator credentials in `.env`; node/device display names and locations are editable after login, protected by CSRF tokens. Observations remain acquisition-owned.
+The web package reads observations and records from the acquisition database. Dashboard access requires the operator credentials in `.env`; node/instrument display names and locations are editable after login, protected by CSRF tokens. Metadata writes use a restricted configuration writer; observations remain acquisition-owned.
 
 ## Dashboard configuration
 
-Set `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` in `.env`. All three are required; without them, dashboard and API access is unavailable. No default username or password is provided. The overview allows an operator to change a node or device display name and location. Clearing the name restores the immutable system ID as the visible fallback; clearing the location restores `unassigned`.
+Set `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` in `.env`. All three are required; without them, dashboard and API access is unavailable. No default username or password is provided. The overview allows an operator to change a node or instrument display name and location. Clearing the name restores the immutable system ID as the visible fallback; clearing the location restores `unassigned`.
 
 The dashboard uses HTTP by default. Keep it on a trusted local network and never forward port 5000 to the internet. Passwords and session cookies are not encrypted over HTTP. For remote access, place the app behind an HTTPS reverse proxy and set `WEB_COOKIE_SECURE=true`; do not expose the Waitress port directly.
 
 ## Operations
 
-Open the dashboard at `http://<hostname>.local:5000` and select **Operations** in the primary navigation. The page shows nodes, devices, observation freshness, and systemd services and timers. Configuration and restart actions remain CLI/SSH operations; the page has no database write or service-control endpoints.
+Open the dashboard at `http://<hostname>.local:5000` and select **Operations** in the primary navigation. The page shows nodes, instruments, observation freshness, and systemd services and timers. Instrument and node metadata can be edited in the dashboard; service control and other configuration remain CLI/SSH operations. The web app exposes no observation write endpoints.
 
 ## Run manually
 

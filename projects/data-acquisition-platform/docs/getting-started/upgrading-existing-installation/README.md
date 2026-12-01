@@ -12,20 +12,64 @@ git pull --ff-only
 git sparse-checkout set projects/data-acquisition-platform
 ```
 
-Copy the ignored runtime configuration and default database into the new project directory. Keep the old copy until the new deployment and database have been verified:
+Copy the ignored environment file and database into the new project directory. Do not copy the old `config.json`: the configuration keys and domain model have changed, and unknown legacy keys now cause startup errors. Keep the old copy until the new deployment and database have been verified:
 
 ```bash
 old=~/embedded/projects/weather-station/python
 new=~/embedded/projects/data-acquisition-platform/python
 mkdir -p "$new/instance"
 if [ -f "$old/.env" ]; then cp -n "$old/.env" "$new/.env"; fi
-if [ -f "$old/config.json" ]; then cp -n "$old/config.json" "$new/config.json"; fi
 if [ -d "$old/instance" ]; then cp -an "$old/instance/." "$new/instance/"; fi
+cp -n "$new/config.example.json" "$new/config.json"
 ```
 
-If `storage.database_path` points outside `instance/`, copy that database to the same relative path under the new Python directory. Do not copy `.venv` or `.deploy`; deployment creates a fresh runtime.
+If the old database is outside `instance/`, copy it to the same relative path under the new Python directory. Do not copy `.venv` or `.deploy`; deployment creates a fresh runtime.
 
 Make sure the copied `.env` has `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` set. All three are required to access the dashboard; the session secret must be at least 32 characters.
+
+If the old `.env` contains `WEATHER_SENSOR_PAIRING_TOKEN`, rename it to `ACQUISITION_PAIRING_TOKEN`; the old variable name is not read. Deploy removes and disables the retired `weather-*` systemd units before installing the current `data-acquisition-*` units.
+
+## Migrate `config.json`
+
+Edit the new `config.json` before deployment. Keep `storage.database_path` pointed at the copied database so the acquisition service can migrate it in place. If the old installation used the default `instance/weather.sqlite3`, set that path explicitly; the new default is `instance/platform.sqlite3`. Preserve SMTP settings, recipients, stale intervals, and display preferences as appropriate.
+
+Move local instrument entries from `sensors.devices` to `acquisition.local_instruments`. For each local entry, map `id` to `instrument_id`, `model` to `adapter`, and optional `name` to `display_name`; retain supported adapter-specific options and `location_id`. Remove `source`. Add the required `instrument_type` according to the adapter:
+
+| Adapter | `instrument_type` |
+| --- | --- |
+| `am2302` | `temperature_humidity` |
+| `bme280` | `pressure` |
+| `sgp30` | `air_quality` |
+| `veml6075` | `uv` |
+| `bh1750` | `light` |
+| `ds18b20` | `probe_temperature` |
+| `as3935` | `lightning` |
+| `anemometer`, `wind-vane` | `wind` |
+| `rain-gauge` | `rainfall` |
+| `soil-moisture` | `soil_moisture` |
+
+For example:
+
+```json
+{
+  "acquisition": {
+    "poll_interval_seconds": 60,
+    "retention_days": 30,
+    "local_instruments": [
+      {
+        "instrument_id": "ambient-outdoor-01",
+        "instrument_type": "temperature_humidity",
+        "adapter": "am2302",
+        "display_name": "Outdoor ambient",
+        "location_id": "outdoor",
+        "gpio": 4
+      }
+    ]
+  }
+}
+```
+
+Alarm entries also use the new vocabulary: rename `sensor` to `instrument_id` and `property` to `stream_key`. Keep the existing IDs so migrated history and rules continue to refer to the same instruments. Remote node registrations, credentials, instrument IDs, and observations are migrated from SQLite; do not recreate or rename them manually. See [local instrument configuration](../../hardware-configuration/sensor-configuration/README.md), [remote ESP32 nodes](../../hardware-configuration/remote-sensors/README.md), and [alarms](../../operations/alarms/README.md) for the current formats.
 
 Run the update as the service user from the project directory:
 

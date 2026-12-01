@@ -1,8 +1,8 @@
-# Choose Sensors
+# Choose Local Sensor Hardware
 
 Pick a sensor by measured quantity, environment, interface, and required calibration. Check the exact breakout board's voltage and driver API before ordering; a model name alone doesn't guarantee that two boards have the same pinout or address.
 
-| Model in `config.json` | Measures                                 | Interface / notes                                                 |
+| Local adapter in `config.json` | Measures                                 | Interface / notes                                                 |
 | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
 | `am2302`                | Temperature, relative humidity           | One-wire timing on a GPIO; enabled by default                     |
 | `bme280`                | Temperature, relative humidity, pressure | I²C; address configurable                                         |
@@ -18,4 +18,4 @@ Pick a sensor by measured quantity, environment, interface, and required calibra
 
 Wind vane and soil moisture can share one ADS1115 object when configured with the same `adc_address`. GPIO pulse sensors need appropriate pull-ups, debounce, surge protection, and a hardware counter if the pulse rate exceeds reliable software capture.
 
-Only AM2302 is enabled in the shipped configuration. See [Sensor configuration](../sensor-configuration/README.md).
+The shipped configuration enables no local instruments. See [Local instrument configuration](../sensor-configuration/README.md).

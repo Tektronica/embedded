@@ -1,14 +1,14 @@
 # Data Acquisition Platform
 
-A Raspberry Pi hub for collecting and serving data from local devices and remote nodes. Acquisition validates and stores observations in SQLite; the responsive dashboard and scheduled notifications consume persisted data through the shared read layer. The initial adapters demonstrate environmental sensors and ESP32 telemetry, while the platform-facing Python packages and dashboard use application-neutral terminology.
+A Raspberry Pi hub for collecting and serving data from local and remote instruments. Acquisition validates and stores observations in SQLite; the responsive dashboard and scheduled notifications consume persisted data through the shared read layer. The initial adapters demonstrate environmental sensors and ESP32 telemetry, while the platform-facing Python packages and dashboard use application-neutral terminology.
 
-## Platform boundaries
+## Domain model and ownership
 
-The domain vocabulary is **node → device → stream → observation**: a node is an acquisition endpoint, a device is a physical source, a stream is a logical channel, and an observation is a timestamped value. Acquisition is the only writer; the dashboard and notifications read through the shared database layer. Local and remote sources enter through the same acquisition and persistence path.
+The domain vocabulary is **node → instrument → stream → observation**: a node is an acquisition endpoint, an instrument is a source of measurements, a stream is a logical channel, and an observation is a timestamped value. A node may be a local Raspberry Pi or a remote ESP32. An instrument may be physically attached to the Pi or connected to a remote node; both are registered and persisted through the same acquisition path.
 
-SQLite schema v6 stores nodes, devices, streams, typed observations, events, and artifact references. Acquisition writes records through `SQLiteRecordWriter`; web and notifications read through `SQLiteRecordReader`. The web app has a separate, authenticated `SQLiteConfigurationWriter` limited to node/device display names and locations. Event payloads are versioned JSON; artifacts point to externally stored files rather than putting binary data in SQLite. `observed_at` and `received_at` are distinct so delayed/offline acquisition remains representable. Existing history is migrated in place, and read/write access stays behind the shared database layer.
+Acquisition owns collection, remote ingestion, registration, and observation writes. The web app and notifications use the shared database read layer; authenticated dashboard operators can update node/instrument display names and locations through a restricted configuration writer. Acquisition also runs the versioned SQLite migrations, preserving existing history. `observed_at` and `received_at` are distinct so delayed/offline observations remain representable.
 
-The generic record models and read/write protocols live in [`records.py`](python/shared/src/data_acquisition/shared/records.py) and [`contracts.py`](python/shared/src/data_acquisition/shared/contracts.py); the SQLite schema is in [`schema.sql`](python/shared/src/data_acquisition/shared/db/schema.sql). The current sensor catalog, dashboard, notification rules, and ESP32 HTTP payload demonstrate numeric environmental observations. A new device family can define streams and persist JSON observations, events, or artifact references through the shared writer; adding a concrete camera/LiDAR transport and application-specific presentation remains a separate integration. systemd units use the `data-acquisition-*` namespace.
+The generic record models and read/write protocols live in [`records.py`](python/shared/src/data_acquisition/shared/records.py) and [`contracts.py`](python/shared/src/data_acquisition/shared/contracts.py); the current SQLite schema is in [`schema.sql`](python/shared/src/data_acquisition/shared/db/schema.sql) (schema version 8). Stream profiles and physical adapters are acquisition concerns; the shared package owns persistence contracts and database access. The current catalog, dashboard, notification rules, and ESP32 HTTP payload demonstrate numeric environmental observations. The record model also supports string, boolean, and JSON stream values, events, and artifact references.
 
 ## Getting started
 
@@ -19,16 +19,16 @@ The generic record models and read/write protocols live in [`records.py`](python
 - [Set up the web server](docs/getting-started/setting-up-web-server/README.md)
 - [Upgrade an existing installation](docs/getting-started/upgrading-existing-installation/README.md)
 
-## Device configuration
+## Instrument configuration
 
-- [Choose device adapters](docs/hardware-configuration/sensor-selection/README.md)
-- [Configure devices](docs/hardware-configuration/sensor-configuration/README.md)
+- [Choose instrument adapters](docs/hardware-configuration/sensor-selection/README.md)
+- [Configure local instruments](docs/hardware-configuration/sensor-configuration/README.md)
 - [Wire the AM2302 example](docs/hardware-configuration/wiring/README.md)
 
 ## ESP32 node example
 
 The PlatformIO client firmware and its host-side tests are in [fw/](fw/README.md). The Pi-side
-pairing and telemetry API are documented in [Remote ESP32 nodes](docs/hardware-configuration/remote-sensors/README.md).
+enrollment and observation API are documented in [Remote ESP32 nodes](docs/hardware-configuration/remote-sensors/README.md).
 
 ## Operations
 
@@ -38,4 +38,4 @@ pairing and telemetry API are documented in [Remote ESP32 nodes](docs/hardware-c
 - [Startup email](docs/operations/startup-email/README.md)
 - [Troubleshoot services and sensors](docs/operations/troubleshooting/README.md)
 
-The default configuration enables no devices and contains no application-specific alarms. Configure devices explicitly in `config.json`; the AM2302 and ESP32 node are examples, not platform requirements. The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf).
+The default configuration enables no local instruments and contains no application-specific alarms. Configure local instruments explicitly in `config.json`; the AM2302 and ESP32 node are examples, not platform requirements. The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf).

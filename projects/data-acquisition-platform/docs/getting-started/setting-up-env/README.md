@@ -36,16 +36,16 @@ cp -n .env.example .env
 cp -n config.example.json config.json
 ```
 
-`.env` holds SMTP credentials and, while pairing ESP32 devices, the station-level `WEATHER_SENSOR_PAIRING_TOKEN`. Dashboard access requires all three of `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET`; without them, dashboard and API routes return 503. The app accepts the username and password you choose, including weak values such as `admin`/`admin`, so choose unique credentials. The session secret must contain at least 32 characters. `WEB_COOKIE_SECURE=true` is only appropriate when HTTPS terminates in front of the web app. The Pi stores individual device credential hashes in SQLite; no per-device IDs or tokens belong in `.env`. Edit the file in a local editor and keep all credentials out of `config.json` and source control. `python-dotenv` loads `.env` from the service working directory; `.env.local` is not loaded automatically. See [the existing-installation upgrade guide](../upgrading-existing-installation/README.md) before replacing or modifying a populated `.env`.
+`.env` holds SMTP credentials and, while enrolling ESP32 nodes, the station-level `ACQUISITION_PAIRING_TOKEN`. Dashboard access requires all three of `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET`; without them, dashboard and API routes return 503. The app accepts the username and password you choose, including weak values such as `admin`/`admin`, so choose unique credentials. The session secret must contain at least 32 characters. `WEB_COOKIE_SECURE=true` is only appropriate when HTTPS terminates in front of the web app. Acquisition stores hashes of remote-node credentials in SQLite; no node credentials belong in `.env`. Edit the file in a local editor and keep all credentials out of `config.json` and source control. `python-dotenv` loads `.env` from the service working directory; `.env.local` is not loaded automatically. See [the existing-installation upgrade guide](../upgrading-existing-installation/README.md) before replacing or modifying a populated `.env`.
 
 `config.json` holds everything else. It is read from the working directory and ignored by Git:
 
 | Key | Read by | Default |
 | --- | --- | --- |
-| `storage.database_path` | all three services | `instance/weather.sqlite3` |
-| `sensors.interval_seconds` | acquisition | 60 |
-| `sensors.retention_days` | acquisition | 30 |
-| `sensors.devices` | acquisition | empty list |
+| `storage.database_path` | all three services | `instance/platform.sqlite3` |
+| `acquisition.poll_interval_seconds` | acquisition | 60 |
+| `acquisition.retention_days` | acquisition | 30 |
+| `acquisition.local_instruments` | acquisition | empty list |
 | `ingestion.host`, `ingestion.port` | acquisition | `0.0.0.0`, `8765` |
 | `status.stale_after_minutes` | web, alarms | 5 |
 | `display.temperature_unit` | web, digest, alarms | `"celsius"` (or `"fahrenheit"`) |
@@ -55,4 +55,4 @@ cp -n config.example.json config.json
 
 Unknown sections and keys stop the service at startup, so a typo is reported instead of ignored. `storage.database_path` is relative to the shared working directory. systemd units set that directory to the Python project root so acquisition, web, and notifications use the same SQLite file.
 
-For ESP32 push sensors, configure the device and ingestion listener as described in [Remote ESP32 sensors](../../hardware-configuration/remote-sensors/README.md).
+For ESP32 push observations, configure the remote node and ingestion listener as described in [Remote ESP32 nodes](../../hardware-configuration/remote-sensors/README.md).

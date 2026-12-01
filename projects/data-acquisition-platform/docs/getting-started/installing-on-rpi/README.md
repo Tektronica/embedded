@@ -38,7 +38,7 @@ cp -n .env.example .env
 cp -n config.example.json config.json
 ```
 
-Edit `.env` to add SMTP credentials and set `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` for dashboard access. Edit `config.json` to set `email.recipients` and review `sensors.devices` against the connected hardware. `./init.sh` creates both files when they are missing, so this step also happens on the first deploy. See [Configure sensors](../../hardware-configuration/sensor-configuration/README.md).
+Edit `.env` to add SMTP credentials and set `WEB_ADMIN_USERNAME`, `WEB_ADMIN_PASSWORD`, and `WEB_SESSION_SECRET` for dashboard access. Edit `config.json` to set `email.recipients` and add attached instruments under `acquisition.local_instruments`. `./init.sh` creates both files when they are missing, so this step also happens on the first deploy. See [Configure local instruments](../../hardware-configuration/sensor-configuration/README.md).
 
 ## 4. Deploy
 
@@ -60,9 +60,9 @@ The enabled services and timers start at boot without a login session. Acquisiti
 
 ## Update
 
-Run `./deploy.sh` again. It refuses to pull if the repository has tracked or untracked local changes; `.env` and `config.json` are ignored and remain in place. The database is never cleared by deploy, and remote device credentials and device assignments remain in SQLite.
+Run `./deploy.sh` again. It refuses to pull if the repository has tracked or untracked local changes; `.env` and `config.json` are ignored and remain in place. The database is never cleared by deploy, and remote node credentials and instrument registrations remain in SQLite.
 
-There is a brief acquisition interruption while services switch. Local sampling pauses and remote ESP32 nodes may retry telemetry; deployment does not change their pairing, credentials, or Pi-assigned sensor IDs.
+There is a brief acquisition interruption while services switch. Local sampling pauses and remote ESP32 nodes may retry observations; deployment does not change their enrollment, credentials, or Pi-assigned instrument IDs.
 
 Normal updates constrain packages to the currently installed environment versions and record the resolved versions with each release. To intentionally refresh dependency versions within the package ranges declared by the project, run `./deploy.sh --refresh-dependencies`.
 
@@ -73,4 +73,4 @@ systemctl status data-acquisition.service data-acquisition-web.service data-acqu
 journalctl -u data-acquisition.service -f
 ```
 
-The dashboard's **Operations** link opens the read-only `/operations` page for node/device activity and systemd status. See [Troubleshooting](../../operations/troubleshooting/README.md) when a service doesn't start, and [Back up and restore](../../operations/backup-and-restore/README.md) for safe database reset instructions.
+The dashboard's **Operations** link opens the read-only `/operations` page for node/instrument activity and systemd status. See [Troubleshooting](../../operations/troubleshooting/README.md) when a service doesn't start, and [Back up and restore](../../operations/backup-and-restore/README.md) for safe database reset instructions.

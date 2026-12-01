@@ -1,8 +1,8 @@
 # Troubleshoot
 
-## Local sensor not detected
+## Local instrument not detected
 
-Check the `sensors.devices` model and options in `config.json`, wiring, power, I²C address, GPIO permissions, and Raspberry Pi interfaces such as 1-Wire. Sensor configuration errors stop startup; a hardware read failure logs `Not detected` and skips that sensor. Inspect logs with:
+Check the `acquisition.local_instruments` entry in `config.json`: its `instrument_type` must match its `adapter`, and its options must be supported. Then check wiring, power, I²C address, GPIO permissions, and Raspberry Pi interfaces such as 1-Wire. Configuration errors stop startup; a hardware read failure is logged and that instrument is skipped. Inspect logs with:
 
 ```bash
 sudo journalctl -u data-acquisition.service -b --no-pager
@@ -23,14 +23,14 @@ sudo systemctl restart data-acquisition.service
 
 ## Remote ESP32 readings are missing
 
-The acquisition service starts its HTTP listener when pairing is enabled or a paired remote device exists in SQLite. For pairing, check that `WEATHER_SENSOR_PAIRING_TOKEN` is configured with at least 32 characters and matches the ESP32's pairing secret. For telemetry, check that the ESP32 retained the issued device credential and Pi-assigned sensor IDs in NVS and is sending to the Pi's configured `ingestion.host` and `ingestion.port`. Confirm the LAN permits that traffic; inspect logs without printing credentials:
+The acquisition service starts its HTTP listener when pairing is enabled or an enrolled remote node exists in SQLite. For enrollment, check that `ACQUISITION_PAIRING_TOKEN` is configured with at least 32 characters and matches the ESP32's pairing secret. For telemetry, check that the ESP32 retained its issued node credential and Pi-assigned instrument IDs in NVS and is sending to the Pi's configured `ingestion.host` and `ingestion.port`. Confirm the LAN permits that traffic; inspect logs without printing credentials:
 
 ```bash
 sudo systemctl status data-acquisition.service
 sudo journalctl -u data-acquisition.service -b --no-pager
 ```
 
-The ESP32 must send timezone-aware timestamps and SenML-style name/unit/value records supported by each registered sensor type. Verify that every Pi-assigned sensor ID belongs to the authenticated device. See [Remote ESP32 sensors](../../hardware-configuration/remote-sensors/README.md) for the request format and response codes.
+The ESP32 must send timezone-aware timestamps and SenML-style name/unit/value records supported by each registered instrument type. Verify that every Pi-assigned instrument ID belongs to the authenticated node. See [Remote ESP32 nodes](../../hardware-configuration/remote-sensors/README.md) for the request format and response codes.
 
 ## Web shows no data or returns 503
 
@@ -43,7 +43,7 @@ sudo journalctl -u data-acquisition-web.service -b --no-pager
 
 The web and notification packages open SQLite read-only and reject missing or unsupported schema versions. The acquisition service must have created the database first; it does not need to be continuously running for the web app to serve existing history.
 
-Open the dashboard's **Operations** page at `/operations` to see node and device activity, data freshness, and systemd service/timer states. It is read-only; use the documented SSH/CLI procedures to change configuration or restart services.
+Open the dashboard's **Operations** page at `/operations` to see node and instrument activity, data freshness, and systemd service/timer states. It is read-only; use the documented SSH/CLI procedures to change configuration or restart services.
 
 ## Digest email fails
 
