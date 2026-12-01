@@ -1,5 +1,5 @@
 [Unit]
-Description=Data acquisition platform startup email
+Description=Data acquisition platform startup notification
 Wants=network-online.target time-sync.target
 After=network-online.target time-sync.target
 StartLimitIntervalSec=15min

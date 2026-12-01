@@ -1,22 +1,41 @@
+import hmac
+import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
 
-from flask import Flask, Response, abort, current_app, jsonify, make_response, render_template, request
+from flask import (
+    Flask,
+    Response,
+    abort,
+    current_app,
+    jsonify,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from werkzeug.wrappers import Response as WerkzeugResponse
 
-from data_acquisition.shared.contracts import MeasurementReader
-from data_acquisition.shared.db.sqlite_reader import SQLiteMeasurementReader
+from data_acquisition.shared.contracts import ConfigurationWriter, MeasurementReader
+from data_acquisition.shared.db.sqlite_configuration_writer import SQLiteConfigurationWriter
+from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
 from data_acquisition.shared.registry import get_sensor_definition
 from data_acquisition.shared.settings import (
     DEFAULT_CONFIG_PATH,
     database_path,
     load_config,
+    load_env,
     read_stale_after_minutes,
     read_unit_system,
 )
 from data_acquisition.web.assemblers.dashboard import DashboardAssembler
-from data_acquisition.web.assemblers.health import SensorHealthAssembler
+from data_acquisition.web.assemblers.health import DeviceHealthAssembler
 from data_acquisition.web.assemblers.measurement import MeasurementAssembler
+from data_acquisition.web.assemblers.overview import OverviewAssembler
 from data_acquisition.web.assemblers.sensor import SensorAssembler
 from data_acquisition.web.errors import register_error_handlers
 from data_acquisition.web.systemd_status import SystemdStatusProvider, SystemdStatusReader
@@ -28,25 +47,125 @@ def create_app(
     config_path: Path = DEFAULT_CONFIG_PATH,
     systemd_status_reader: SystemdStatusProvider | None = None,
 ) -> Flask:
+    load_env()
+    secure_cookie_setting = os.getenv("WEB_COOKIE_SECURE", "false").strip().lower()
+    if secure_cookie_setting not in {"0", "1", "false", "true", "no", "yes"}:
+        raise ValueError("WEB_COOKIE_SECURE must be true or false")
     app = Flask(__name__)
     document = load_config(config_path)
     app.config.from_mapping(
         DATABASE_PATH=database_path(config_path),
         STALE_AFTER=timedelta(minutes=read_stale_after_minutes(document)),
         DEFAULT_UNIT_SYSTEM=read_unit_system(document),
+        WEB_ADMIN_PASSWORD=os.getenv("WEB_ADMIN_PASSWORD"),
+        SECRET_KEY=os.getenv("WEB_SESSION_SECRET"),
+        SESSION_COOKIE_SECURE=secure_cookie_setting in {"1", "true", "yes"},
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
     )
     if test_config:
         app.config.update(test_config)
+    password = app.config["WEB_ADMIN_PASSWORD"]
+    secret_key = app.config["SECRET_KEY"]
+    if password is not None and not isinstance(password, str):
+        raise ValueError("WEB_ADMIN_PASSWORD must be a string")
+    if secret_key is not None and not isinstance(secret_key, str):
+        raise ValueError("WEB_SESSION_SECRET must be a string")
+    if bool(password) != bool(secret_key):
+        raise ValueError(
+            "WEB_ADMIN_PASSWORD and WEB_SESSION_SECRET must be configured together"
+        )
+    if password and len(password) < 16:
+        raise ValueError("WEB_ADMIN_PASSWORD must contain at least 16 characters")
+    if secret_key and len(secret_key) < 32:
+        raise ValueError("WEB_SESSION_SECRET must contain at least 32 characters")
+    app.config["METADATA_EDITING_ENABLED"] = bool(password)
 
-    reader = SQLiteMeasurementReader(app.config["DATABASE_PATH"])
-    app.extensions["measurement_reader"] = reader
+    reader = SQLiteRecordReader(app.config["DATABASE_PATH"])
+    app.extensions["record_reader"] = reader
+    app.extensions["configuration_writer"] = SQLiteConfigurationWriter(
+        app.config["DATABASE_PATH"]
+    )
     app.extensions["dashboard_assembler"] = DashboardAssembler(reader, app.config["STALE_AFTER"])
-    app.extensions["sensor_health_assembler"] = SensorHealthAssembler(reader, app.config["STALE_AFTER"])
+    app.extensions["overview_assembler"] = OverviewAssembler(reader, app.config["STALE_AFTER"])
+    app.extensions["device_health_assembler"] = DeviceHealthAssembler(reader, app.config["STALE_AFTER"])
     app.extensions["systemd_status_reader"] = systemd_status_reader or SystemdStatusReader()
     register_error_handlers(app)
 
     @app.get("/")
     def dashboard() -> Response:
+        view = _overview_assembler().assemble()
+        authenticated = bool(session.get("operator_authenticated"))
+        return make_response(
+            render_template(
+                "overview.html",
+                view=view,
+                editing_enabled=app.config["METADATA_EDITING_ENABLED"],
+                authenticated=authenticated,
+                csrf_token=_csrf_token() if authenticated else None,
+            )
+        )
+
+    @app.get("/login")
+    def login() -> Response | WerkzeugResponse:
+        _require_editing_enabled()
+        if session.get("operator_authenticated"):
+            return redirect(url_for("dashboard"))
+        return make_response(render_template("login.html", csrf_token=_csrf_token()))
+
+    @app.post("/login")
+    def authenticate() -> Response | WerkzeugResponse:
+        _require_editing_enabled()
+        _validate_csrf_token()
+        password = request.form.get("password", "")
+        configured_password = str(app.config["WEB_ADMIN_PASSWORD"])
+        if not hmac.compare_digest(
+            password.encode("utf-8"), configured_password.encode("utf-8")
+        ):
+            return make_response(
+                render_template(
+                    "login.html", csrf_token=_csrf_token(), error="Invalid password"
+                ),
+                401,
+            )
+        session.clear()
+        session["operator_authenticated"] = True
+        session.permanent = True
+        _csrf_token()
+        return redirect(url_for("dashboard"), code=303)
+
+    @app.post("/logout")
+    def logout() -> Response | WerkzeugResponse:
+        _require_operator()
+        _validate_csrf_token()
+        session.clear()
+        return redirect(url_for("dashboard"), code=303)
+
+    @app.post("/configuration/nodes/<node_id>")
+    def update_node_metadata(node_id: str) -> Response | WerkzeugResponse:
+        _require_operator()
+        _validate_csrf_token()
+        display_name, location_id = _metadata_form()
+        if not _configuration_writer().set_node_metadata(
+            node_id, display_name, location_id
+        ):
+            abort(404)
+        return redirect(url_for("dashboard"), code=303)
+
+    @app.post("/configuration/devices/<device_id>")
+    def update_device_metadata(device_id: str) -> Response | WerkzeugResponse:
+        _require_operator()
+        _validate_csrf_token()
+        display_name, location_id = _metadata_form()
+        if not _configuration_writer().set_device_metadata(
+            device_id, display_name, location_id
+        ):
+            abort(404)
+        return redirect(url_for("dashboard"), code=303)
+
+    @app.get("/streams")
+    def streams() -> Response:
         choice = resolve_unit(
             request.args.get("unit"),
             request.cookies.get(UNIT_COOKIE),
@@ -69,12 +188,12 @@ def create_app(
             )
         return response
 
-    @app.get("/health")
-    def health() -> Response:
+    @app.get("/operations")
+    def operations() -> Response:
         return make_response(
             render_template(
                 "health.html",
-                sensors=_sensor_health_assembler().assemble(),
+                devices=_device_health_assembler().assemble(),
                 units=_systemd_status_reader().statuses(),
             )
         )
@@ -119,16 +238,68 @@ def create_app(
     return app
 
 
+def _require_editing_enabled() -> None:
+    if not current_app.config["METADATA_EDITING_ENABLED"]:
+        abort(404)
+
+
+def _require_operator() -> None:
+    _require_editing_enabled()
+    if not session.get("operator_authenticated"):
+        abort(401)
+
+
+def _csrf_token() -> str:
+    token = session.get("csrf_token")
+    if not isinstance(token, str):
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+def _validate_csrf_token() -> None:
+    expected = session.get("csrf_token")
+    supplied = request.form.get("csrf_token", "")
+    if (
+        not isinstance(expected, str)
+        or not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+    ):
+        abort(400)
+
+
+def _metadata_form() -> tuple[str | None, str]:
+    display_name = request.form.get("display_name", "").strip()
+    location_id = request.form.get("location_id", "").strip()
+    if (
+        len(display_name) > 128
+        or len(location_id) > 128
+        or "\x00" in display_name
+        or "\x00" in location_id
+    ):
+        abort(400)
+    return display_name or None, location_id or "unassigned"
+
+
+def _configuration_writer() -> ConfigurationWriter:
+    return cast(
+        ConfigurationWriter, current_app.extensions["configuration_writer"]
+    )
+
+
 def _reader() -> MeasurementReader:
-    return cast(MeasurementReader, current_app.extensions["measurement_reader"])
+    return cast(MeasurementReader, current_app.extensions["record_reader"])
 
 
 def _dashboard_assembler() -> DashboardAssembler:
     return cast(DashboardAssembler, current_app.extensions["dashboard_assembler"])
 
 
-def _sensor_health_assembler() -> SensorHealthAssembler:
-    return cast(SensorHealthAssembler, current_app.extensions["sensor_health_assembler"])
+def _overview_assembler() -> OverviewAssembler:
+    return cast(OverviewAssembler, current_app.extensions["overview_assembler"])
+
+
+def _device_health_assembler() -> DeviceHealthAssembler:
+    return cast(DeviceHealthAssembler, current_app.extensions["device_health_assembler"])
 
 
 def _systemd_status_reader() -> SystemdStatusProvider:

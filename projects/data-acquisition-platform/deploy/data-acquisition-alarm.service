@@ -1,5 +1,5 @@
 [Unit]
-Description=Data acquisition platform notification check
+Description=Data acquisition platform alarm evaluation
 Wants=network-online.target
 After=network-online.target
 

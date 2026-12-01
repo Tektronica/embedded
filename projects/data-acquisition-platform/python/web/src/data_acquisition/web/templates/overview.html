@@ -1,0 +1,203 @@
+{%- from "_primary_navigation.html" import primary_navigation -%}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="60">
+    <title>Overview · Data acquisition platform</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  </head>
+  <body class="min-h-screen bg-muted text-foreground antialiased">
+    <header class="bg-background">
+      <div class="mx-auto max-w-6xl px-4">
+        <div class="flex items-center justify-between gap-3 py-3">
+          <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Data platform</a>
+          {% if editing_enabled %}
+            {% if authenticated %}
+              <form action="{{ url_for('logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted" type="submit">Sign out</button>
+              </form>
+            {% else %}
+              <a class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted" href="{{ url_for('login') }}">Sign in to edit</a>
+            {% endif %}
+          {% endif %}
+        </div>
+        {{ primary_navigation('overview') }}
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
+      <section>
+        <div class="mb-4">
+          <h1 class="text-lg font-semibold">Overview</h1>
+          <p class="mt-1 text-sm text-muted-foreground">Nodes, devices, streams, and recently stored records.</p>
+        </div>
+        <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div class="rounded-lg border border-border bg-card p-4">
+            <dt class="text-xs text-muted-foreground">Nodes</dt>
+            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.node_count }}</dd>
+          </div>
+          <div class="rounded-lg border border-border bg-card p-4">
+            <dt class="text-xs text-muted-foreground">Devices</dt>
+            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.device_count }}</dd>
+          </div>
+          <div class="rounded-lg border border-border bg-card p-4">
+            <dt class="text-xs text-muted-foreground">Streams</dt>
+            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.stream_count }}</dd>
+          </div>
+          <div class="rounded-lg border border-border bg-card p-4">
+            <dt class="text-xs text-muted-foreground">Recent observations</dt>
+            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.observations|length }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+        <h2 class="text-lg font-semibold">Nodes</h2>
+        {% if view.nodes %}
+          <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {% for node in view.nodes %}
+              <li class="rounded-md border border-border p-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="break-words text-sm font-medium">{{ node.display_name or node.node_id }}</p>
+                    {% if node.display_name %}<p class="break-all text-xs text-muted-foreground">{{ node.node_id }}</p>{% endif %}
+                    <p class="text-xs text-muted-foreground">{{ node.source }} · {{ node.device_count }} devices</p>
+                  </div>
+                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if not node.enabled }}">{{ 'Enabled' if node.enabled else 'Disabled' }}</span>
+                </div>
+                <p class="mt-2 text-xs text-muted-foreground">Location · {{ node.location_id }}</p>
+                <p class="mt-2 text-xs text-muted-foreground">Last contact {{ node.last_contact_at.astimezone().strftime('%b %d, %H:%M %Z') if node.last_contact_at else 'Never' }}</p>
+                {% if authenticated %}
+                  <form class="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('update_node_metadata', node_id=node.node_id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label class="text-xs text-muted-foreground">Display name
+                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="display_name" maxlength="128" value="{{ node.display_name or '' }}" placeholder="{{ node.node_id }}">
+                    </label>
+                    <label class="text-xs text-muted-foreground">Location
+                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="location_id" maxlength="128" value="{{ node.location_id if node.location_id != 'unassigned' else '' }}" placeholder="unassigned">
+                    </label>
+                    <button class="self-end rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90" type="submit">Save</button>
+                  </form>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No nodes are registered.</p>
+        {% endif %}
+      </section>
+
+      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+        <h2 class="text-lg font-semibold">Devices</h2>
+        {% if view.devices %}
+          <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {% for item in view.devices %}
+              <li class="rounded-md border border-border p-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="break-words font-medium">{{ item.label }}</p>
+                    <p class="break-all text-xs text-muted-foreground">{{ item.record.device_id }}</p>
+                  </div>
+                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if item.status == 'Stale' or item.status == 'Disabled' }}">{{ item.status }}</span>
+                </div>
+                <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                  <div>
+                    <dt class="text-muted-foreground">Type / location</dt>
+                    <dd class="mt-1 break-words">{{ item.record.device_type }} · {{ item.record.location_id }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">Node</dt>
+                    <dd class="mt-1 break-words">{{ item.node_label }}{% if item.node_label != item.record.node_id %}<span class="block break-all text-muted-foreground">{{ item.record.node_id }}</span>{% endif %} · {{ item.record.source }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">Streams</dt>
+                    <dd class="mt-1">{{ item.record.stream_count }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">Last observation</dt>
+                    <dd class="mt-1">{{ item.record.last_observed_at.astimezone().strftime('%b %d, %H:%M %Z') if item.record.last_observed_at else 'Never' }}</dd>
+                  </div>
+                </dl>
+                {% if authenticated %}
+                  <form class="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('update_device_metadata', device_id=item.record.device_id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label class="text-xs text-muted-foreground">Display name
+                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="display_name" maxlength="128" value="{{ item.record.display_name or '' }}" placeholder="{{ item.record.device_id }}">
+                    </label>
+                    <label class="text-xs text-muted-foreground">Location
+                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="location_id" maxlength="128" value="{{ item.record.location_id if item.record.location_id != 'unassigned' else '' }}" placeholder="unassigned">
+                    </label>
+                    <button class="self-end rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90" type="submit">Save</button>
+                  </form>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No devices are registered.</p>
+        {% endif %}
+      </section>
+
+      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+        <h2 class="text-lg font-semibold">Recent observations</h2>
+        {% if view.observations %}
+          <ul class="mt-4 divide-y divide-border">
+            {% for item in view.observations %}
+              <li class="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <div class="min-w-0">
+                  <p class="break-words text-sm font-medium">{{ item.device_label }} · {{ item.record.stream_key }}</p>
+                  <p class="break-all text-xs text-muted-foreground">{{ item.record.device_id }} · observed {{ item.record.observed_at.astimezone().strftime('%b %d, %H:%M:%S %Z') }}</p>
+                </div>
+                <div class="sm:text-right">
+                  <p class="break-words text-sm font-semibold tabular-nums">{{ item.value }}{% if item.unit %} <span class="font-normal text-muted-foreground">{{ item.unit }}</span>{% endif %}</p>
+                  <p class="text-xs text-muted-foreground">Received {{ item.record.received_at.astimezone().strftime('%H:%M:%S %Z') }}</p>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No observations have been stored.</p>
+        {% endif %}
+      </section>
+
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+          <h2 class="text-lg font-semibold">Recent events</h2>
+          {% if view.events %}
+            <ul class="mt-4 divide-y divide-border">
+              {% for item in view.events %}
+                <li class="py-3">
+                  <p class="break-words text-sm font-medium">{{ item.record.event_type }}</p>
+                  <p class="text-xs text-muted-foreground">{{ item.device_label }}{% if item.source_id %} · {{ item.source_id }}{% endif %} · {{ item.record.occurred_at.astimezone().strftime('%b %d, %H:%M:%S %Z') }}</p>
+                  <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">{{ item.payload }}</pre>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No events have been stored.</p>
+          {% endif %}
+        </section>
+
+        <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+          <h2 class="text-lg font-semibold">Recent artifacts</h2>
+          {% if view.artifacts %}
+            <ul class="mt-4 divide-y divide-border">
+              {% for item in view.artifacts %}
+                <li class="py-3">
+                  <p class="break-words text-sm font-medium">{{ item.record.media_type }}</p>
+                  <p class="break-all text-xs text-muted-foreground">{{ item.device_label }}{% if item.source_id %} · {{ item.source_id }}{% endif %} · {{ item.record.uri }}</p>
+                  <p class="mt-1 text-xs text-muted-foreground">Observed {{ item.record.observed_at.astimezone().strftime('%b %d, %H:%M:%S %Z') }}{% if item.record.size_bytes is not none %} · {{ item.record.size_bytes }} bytes{% endif %}</p>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No artifact references have been stored.</p>
+          {% endif %}
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

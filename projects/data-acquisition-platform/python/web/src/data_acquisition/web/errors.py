@@ -5,6 +5,7 @@ from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException
 
 from data_acquisition.shared.errors import (
+    ConfigurationPersistenceError,
     DatabaseUnavailable,
     InvalidMeasurementUnit,
     MeasurementPersistenceError,
@@ -20,6 +21,7 @@ HTTP_STATUS_BY_ERROR: dict[type[PlatformError], HTTPStatus] = {
     UnknownProperty: HTTPStatus.NOT_FOUND,
     InvalidMeasurementUnit: HTTPStatus.UNPROCESSABLE_ENTITY,
     MeasurementPersistenceError: HTTPStatus.SERVICE_UNAVAILABLE,
+    ConfigurationPersistenceError: HTTPStatus.SERVICE_UNAVAILABLE,
     DatabaseUnavailable: HTTPStatus.SERVICE_UNAVAILABLE,
     SchemaVersionMismatch: HTTPStatus.SERVICE_UNAVAILABLE,
 }

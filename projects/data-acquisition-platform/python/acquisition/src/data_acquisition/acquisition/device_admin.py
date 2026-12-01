@@ -2,7 +2,7 @@ import argparse
 
 from data_acquisition.acquisition.settings import AcquisitionSettings
 from data_acquisition.acquisition.recording import RecordingService
-from data_acquisition.shared.db.sqlite_writer import SQLiteMeasurementWriter
+from data_acquisition.shared.db.sqlite_writer import SQLiteRecordWriter
 
 
 def main() -> None:
@@ -19,7 +19,7 @@ def main() -> None:
     rename.add_argument("display_name")
     arguments = parser.parse_args()
 
-    writer = SQLiteMeasurementWriter(AcquisitionSettings.from_config().database_path)
+    writer = SQLiteRecordWriter(AcquisitionSettings.from_config().database_path)
     if arguments.command == "list":
         devices = writer.list_remote_devices()
         sensors = writer.list_sensors()

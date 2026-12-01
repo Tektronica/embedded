@@ -8,7 +8,7 @@ from data_acquisition.notifications.contracts import Notification, Notifier
 from data_acquisition.notifications.email import EmailNotifier
 from data_acquisition.notifications.settings import NotificationSettings
 from data_acquisition.shared.contracts import MeasurementReader
-from data_acquisition.shared.db.sqlite_reader import SQLiteMeasurementReader
+from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
 from data_acquisition.shared.errors import DatabaseUnavailable, PlatformError
 from data_acquisition.shared.measurements import Measurement
 
@@ -88,7 +88,7 @@ def main() -> None:
         logging.exception("Could not read the notification settings")
         sys.exit(1)
     succeeded = run_boot(
-        SQLiteMeasurementReader(settings.database_path),
+        SQLiteRecordReader(settings.database_path),
         lambda: EmailNotifier(settings.smtp),
         datetime.now().astimezone(),
         read_uptime,

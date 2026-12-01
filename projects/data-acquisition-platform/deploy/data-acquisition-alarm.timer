@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the weather station alarms every minute
+Description=Evaluate configured acquisition alarms every minute
 
 [Timer]
 OnCalendar=minutely

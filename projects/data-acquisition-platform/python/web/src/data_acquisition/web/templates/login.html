@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in · Data acquisition platform</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  </head>
+  <body class="min-h-screen bg-muted text-foreground antialiased">
+    <main class="mx-auto max-w-sm px-4 py-16">
+      <section class="rounded-lg border border-border bg-card p-6 shadow-sm">
+        <h1 class="text-lg font-semibold">Sign in to configure</h1>
+        <p class="mt-2 text-sm text-muted-foreground">Sign in to edit node and device names or locations.</p>
+        {% if error %}
+          <p class="mt-4 rounded-md border border-destructive p-3 text-sm text-destructive" role="alert">{{ error }}</p>
+        {% endif %}
+        <form class="mt-5 space-y-4" action="{{ url_for('authenticate') }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="block text-sm font-medium" for="password">Operator password</label>
+          <input class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" id="password" name="password" type="password" autocomplete="current-password" required>
+          <button class="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90" type="submit">Sign in</button>
+        </form>
+        <a class="mt-4 inline-block text-sm text-muted-foreground underline underline-offset-4" href="{{ url_for('dashboard') }}">Return to overview</a>
+      </section>
+    </main>
+  </body>
+</html>

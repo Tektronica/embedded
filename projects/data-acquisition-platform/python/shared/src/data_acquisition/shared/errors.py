@@ -18,8 +18,24 @@ class MeasurementPersistenceError(PlatformError):
     code = "measurement_persistence_error"
 
 
+class ConfigurationPersistenceError(PlatformError):
+    code = "configuration_persistence_error"
+
+
 class MeasurementIdentityConflict(PlatformError):
     code = "measurement_identity_conflict"
+
+
+class RecordIdentityConflict(PlatformError):
+    code = "record_identity_conflict"
+
+
+class StreamDefinitionConflict(PlatformError):
+    code = "stream_definition_conflict"
+
+
+class StreamNotRegistered(PlatformError):
+    code = "stream_not_registered"
 
 
 class DatabaseUnavailable(PlatformError):

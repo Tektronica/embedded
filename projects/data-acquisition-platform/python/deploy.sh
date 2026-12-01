@@ -2,15 +2,14 @@
 # Stages a shared runtime environment, then switches systemd to it with rollback on failure.
 set -eu
 
-TIMERS="weather-digest.timer weather-alarm.timer"
-BOOT_UNITS="weather-boot.service"
-UNITS="weather-acquisition.service weather-web.service weather-digest.service weather-alarm.service $TIMERS $BOOT_UNITS"
-LEGACY_ACQUISITION_UNIT=weather-sensors.service
-STOP_UNITS="$TIMERS weather-digest.service weather-alarm.service weather-web.service weather-acquisition.service $LEGACY_ACQUISITION_UNIT"
+TIMERS="data-acquisition-digest.timer data-acquisition-alarm.timer"
+BOOT_UNITS="data-acquisition-boot.service"
+UNITS="data-acquisition.service data-acquisition-web.service data-acquisition-digest.service data-acquisition-alarm.service $TIMERS $BOOT_UNITS"
+OBSOLETE_UNITS="weather-acquisition.service weather-web.service weather-digest.service weather-alarm.service weather-digest.timer weather-alarm.timer weather-boot.service weather-sensors.service"
+STOP_UNITS="$UNITS $OBSOLETE_UNITS"
 TIME_WAIT_UNIT=systemd-time-wait-sync.service
 TIME_WAIT_DROPIN_DIR=/etc/systemd/system/systemd-time-wait-sync.service.d
 UNIT_TEMPLATE_DIR=/home/pi/embedded/projects/data-acquisition-platform/python
-LEGACY_PROJECT_PATH=projects/weather-station
 
 maintenance_started=0
 environment_switch_started=0
@@ -41,71 +40,6 @@ finally:
     destination.close()
     source.close()
 PY
-}
-
-migrate_legacy_file() {
-  source_file=$1
-  destination_file=$2
-  [ -f "$source_file" ] || return 0
-  if [ -e "$destination_file" ]; then
-    if ! cmp -s "$source_file" "$destination_file"; then
-      echo "Both legacy and new state files exist and differ: $source_file and $destination_file" >&2
-      echo "Resolve the conflict manually; deployment will not overwrite either file." >&2
-      return 1
-    fi
-    return 0
-  fi
-  mkdir -p "$(dirname "$destination_file")"
-  cp -p "$source_file" "$destination_file"
-  echo "Copied legacy configuration to $destination_file"
-}
-
-migrate_legacy_database() {
-  legacy_python_dir=$1
-  destination_database=$2
-  [ -d "$legacy_python_dir" ] || return 0
-  source_database=$(python3 - "$legacy_python_dir/config.json" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-config_path = Path(sys.argv[1])
-config = json.loads(config_path.read_text()) if config_path.is_file() else {}
-relative_path = config.get("storage", {}).get("database_path", "instance/weather.sqlite3")
-database = Path(relative_path)
-print((database if database.is_absolute() else config_path.parent / database).resolve())
-PY
-)
-  [ -f "$source_database" ] || return 0
-  [ "$source_database" = "$destination_database" ] && return 0
-  if [ -e "$destination_database" ]; then
-    if python3 - "$source_database" "$destination_database" <<'PY'
-import itertools
-import sqlite3
-import sys
-
-source = sqlite3.connect(sys.argv[1])
-destination = sqlite3.connect(sys.argv[2])
-try:
-    same = all(
-        left == right
-        for left, right in itertools.zip_longest(source.iterdump(), destination.iterdump())
-    )
-finally:
-    destination.close()
-    source.close()
-sys.exit(0 if same else 1)
-PY
-    then
-      return 0
-    fi
-    echo "Both legacy and new databases exist with different contents: $source_database and $destination_database" >&2
-    echo "Deployment will not merge or overwrite either database; resolve the conflict manually." >&2
-    return 1
-  fi
-  mkdir -p "$(dirname "$destination_database")"
-  copy_database "$source_database" "$destination_database"
-  echo "Copied legacy SQLite data to $destination_database; the original database remains untouched."
 }
 
 restore_database() {
@@ -139,7 +73,7 @@ capture_unit_state() {
   mkdir -p "$state_dir/units"
   : > "$state_dir/enabled"
   : > "$state_dir/active"
-  for unit in $UNITS $LEGACY_ACQUISITION_UNIT $TIME_WAIT_UNIT; do
+  for unit in $UNITS $OBSOLETE_UNITS $TIME_WAIT_UNIT; do
     state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
     printf '%s %s\n' "$unit" "${state:-not-found}" >> "$state_dir/enabled"
     if systemctl is-active --quiet "$unit"; then
@@ -168,7 +102,7 @@ capture_unit_state() {
 
 restore_unit_files() {
   state_dir=$1
-  for unit in $UNITS $LEGACY_ACQUISITION_UNIT; do
+  for unit in $UNITS $OBSOLETE_UNITS; do
     if [ -f "$state_dir/units/$unit" ]; then
       sudo install -o root -g root -m 0644 "$state_dir/units/$unit" "/etc/systemd/system/$unit"
     else
@@ -184,31 +118,23 @@ restore_unit_files() {
   fi
 }
 
-restore_environment_links() {
+restore_environment_link() {
   state_dir=$1
-  for environment in runtime acquisition web notifications; do
-    if [ "$environment" = "runtime" ]; then
-      stable=".venv"
-    else
-      stable=".venv-$environment"
-    fi
-    previous="$state_dir/previous-$environment"
-    kind_file="$state_dir/environment-$environment"
-    [ -f "$kind_file" ] || continue
-    if [ -L "$stable" ]; then
-      rm -f "$stable"
-    elif [ -e "$stable" ]; then
-      if [ -d "$stable" ]; then
-        rmdir "$stable" 2>/dev/null || true
-      fi
-    fi
-    kind=$(cat "$kind_file")
-    case "$kind" in
-      symlink) ln -s "$(cat "$previous")" "$stable" ;;
-      directory) mv "$previous" "$stable" ;;
-      absent) ;;
-    esac
-  done
+  stable=".venv"
+  previous="$state_dir/previous-runtime"
+  kind_file="$state_dir/environment-runtime"
+  [ -f "$kind_file" ] || return 0
+  if [ -L "$stable" ]; then
+    rm -f "$stable"
+  elif [ -e "$stable" ] && [ -d "$stable" ]; then
+    rmdir "$stable" 2>/dev/null || true
+  fi
+  kind=$(cat "$kind_file")
+  case "$kind" in
+    symlink) ln -s "$(cat "$previous")" "$stable" ;;
+    directory) mv "$previous" "$stable" ;;
+    absent) ;;
+  esac
 }
 
 restore_enabled_state() {
@@ -253,6 +179,36 @@ restore_active_state() {
   done
 }
 
+remove_obsolete_units() {
+  for unit in $OBSOLETE_UNITS; do
+    state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    case "$state" in
+      enabled|enabled-runtime|linked|linked-runtime|alias|indirect)
+        sudo systemctl disable "$unit"
+        ;;
+      masked|masked-runtime)
+        sudo systemctl unmask "$unit"
+        ;;
+    esac
+    sudo rm -f "/etc/systemd/system/$unit"
+  done
+}
+
+verify_obsolete_units_inactive() {
+  for unit in $OBSOLETE_UNITS; do
+    if systemctl is-active --quiet "$unit"; then
+      echo "Obsolete unit is still active after cleanup: $unit" >&2
+      return 1
+    fi
+    case "$(systemctl is-enabled "$unit" 2>/dev/null || true)" in
+      enabled|enabled-runtime|linked|linked-runtime|alias|indirect|masked|masked-runtime)
+        echo "Obsolete unit remains enabled or masked after cleanup: $unit" >&2
+        return 1
+        ;;
+    esac
+  done
+}
+
 rollback() {
   status=$?
   if [ "$deployment_succeeded" -eq 1 ] || [ "$maintenance_started" -eq 0 ]; then
@@ -268,7 +224,7 @@ rollback() {
     restore_database
   fi
   if [ "$environment_switch_started" -eq 1 ]; then
-    restore_environment_links "$rollback_dir"
+    restore_environment_link "$rollback_dir"
   fi
   if [ "$unit_install_started" -eq 1 ]; then
     restore_unit_files "$rollback_dir"
@@ -293,10 +249,6 @@ main() {
   cd "$(dirname "$0")"
   python_dir=$(pwd)
   service_user=$(id -un)
-  repo_root=$(git rev-parse --show-toplevel)
-  legacy_python_dir="$repo_root/$LEGACY_PROJECT_PATH/python"
-  state_migration_marker="$python_dir/.deploy/project-path-migrated"
-  state_migration_pending=0
 
   if [ "$(id -u)" -eq 0 ]; then
     echo "Run as the service user, not root." >&2
@@ -310,12 +262,7 @@ main() {
     echo "The repository has local changes. Commit or stash them before deploying." >&2
     exit 1
   fi
-  if [ ! -f "$state_migration_marker" ] && [ "$legacy_python_dir" != "$python_dir" ] && [ -d "$legacy_python_dir" ]; then
-    state_migration_pending=1
-    migrate_legacy_file "$legacy_python_dir/.env" "$python_dir/.env"
-    migrate_legacy_file "$legacy_python_dir/config.json" "$python_dir/config.json"
-  fi
-  for unit in $UNITS $LEGACY_ACQUISITION_UNIT; do
+  for unit in $UNITS; do
     state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
     case "$state" in
       masked|masked-runtime)
@@ -335,18 +282,10 @@ main() {
   mkdir -p "$release_root"
   if [ "$refresh_dependencies" -eq 0 ]; then
     mkdir -p "$release_root/constraints"
-    if [ -L ".venv" ] && [ -x ".venv/bin/python" ]; then
+    if [ -x ".venv/bin/python" ]; then
       freeze_environment ".venv" > "$release_root/constraints/.environment.txt"
     else
       : > "$release_root/constraints/.environment.txt"
-      for service in acquisition web notifications; do
-        if [ -x ".venv-$service/bin/python" ]; then
-          freeze_environment ".venv-$service" >> "$release_root/constraints/.environment.txt"
-        fi
-      done
-      if [ -s "$release_root/constraints/.environment.txt" ]; then
-        echo "Staging the shared environment using the installed service versions as constraints."
-      fi
     fi
   fi
 
@@ -367,7 +306,7 @@ main() {
     load_state=$(systemctl show --property=LoadState --value "$unit")
     if [ "$load_state" = "loaded" ]; then
       case "$unit" in
-        weather-digest.service|weather-alarm.service)
+        *-digest.service|*-alarm.service)
           if systemctl is-active --quiet "$unit"; then
             if ! wait_for_one_shot "$unit"; then
               echo "$unit did not finish within 30 seconds; stopping it for deployment." >&2
@@ -379,10 +318,6 @@ main() {
       sudo systemctl stop "$unit"
     fi
   done
-
-  if [ "$state_migration_pending" -eq 1 ]; then
-    migrate_legacy_database "$legacy_python_dir" "$database_path"
-  fi
 
   if [ -f "$database_path" ]; then
     database_backup="$rollback_dir/database-before.sqlite3"
@@ -400,38 +335,27 @@ main() {
   sudo cp ../deploy/systemd-time-wait-sync.service.d/timeout.conf "$TIME_WAIT_DROPIN_DIR/timeout.conf"
 
   environment_switch_started=1
-  for environment in runtime acquisition web notifications; do
-    if [ "$environment" = "runtime" ]; then
-      stable=".venv"
-    else
-      stable=".venv-$environment"
-    fi
-    previous="$rollback_dir/previous-$environment"
-    if [ -L "$stable" ]; then
-      printf 'symlink\n' > "$rollback_dir/environment-$environment"
-      readlink "$stable" > "$previous"
-      rm -f "$stable"
-    elif [ -d "$stable" ]; then
-      printf 'directory\n' > "$rollback_dir/environment-$environment"
-      mv "$stable" "$previous"
-    else
-      printf 'absent\n' > "$rollback_dir/environment-$environment"
-    fi
-    if [ "$environment" = "runtime" ]; then
-      ln -s "$release_root/.venv" "$stable"
-    fi
-  done
-
-  legacy_load_state=$(systemctl show --property=LoadState --value "$LEGACY_ACQUISITION_UNIT")
-  if [ "$legacy_load_state" = "loaded" ]; then
-    sudo systemctl disable "$LEGACY_ACQUISITION_UNIT"
+  stable=".venv"
+  if [ -L "$stable" ]; then
+    printf 'symlink\n' > "$rollback_dir/environment-runtime"
+    readlink "$stable" > "$rollback_dir/previous-runtime"
+    rm -f "$stable"
+  elif [ -d "$stable" ]; then
+    printf 'directory\n' > "$rollback_dir/environment-runtime"
+    mv "$stable" "$rollback_dir/previous-runtime"
+  else
+    printf 'absent\n' > "$rollback_dir/environment-runtime"
   fi
+  ln -s "$release_root/.venv" "$stable"
+
+  remove_obsolete_units
   sudo systemctl daemon-reload
   sudo systemctl enable "$TIME_WAIT_UNIT"
-  sudo systemctl enable --now weather-acquisition.service
-  sudo systemctl enable --now weather-web.service
-  systemctl is-active --quiet weather-acquisition.service
-  systemctl is-active --quiet weather-web.service
+  sudo systemctl enable --now data-acquisition.service
+  sudo systemctl enable --now data-acquisition-web.service
+  systemctl is-active --quiet data-acquisition.service
+  systemctl is-active --quiet data-acquisition-web.service
+  verify_obsolete_units_inactive
   "$release_root/.venv/bin/python" - <<'PY'
 import sys
 import time
@@ -441,7 +365,7 @@ from urllib.request import urlopen
 last_error = None
 for _ in range(10):
     try:
-        with urlopen("http://127.0.0.1:5000/health", timeout=2) as response:
+        with urlopen("http://127.0.0.1:5000/", timeout=2) as response:
             response.read()
         break
     except (URLError, TimeoutError) as error:
@@ -464,21 +388,14 @@ PY
     esac
   done
 
-  if [ "$legacy_load_state" = "loaded" ]; then
-    sudo rm -f "/etc/systemd/system/$LEGACY_ACQUISITION_UNIT"
-    sudo systemctl daemon-reload
-  fi
   if [ -n "$database_backup" ]; then
     rm -f "$database_backup"
   fi
+  rm -rf .venv-acquisition .venv-web .venv-notifications
   deployment_succeeded=1
-  if [ "$state_migration_pending" -eq 1 ]; then
-    mkdir -p "$(dirname "$state_migration_marker")"
-    printf 'migrated\n' > "$state_migration_marker"
-  fi
   echo "Deployed release $release_id"
   echo "The shared runtime environment and resolved dependency snapshot are retained in $release_root"
-  systemctl --no-pager status weather-acquisition.service weather-web.service $TIMERS || true
+  systemctl --no-pager status data-acquisition.service data-acquisition-web.service $TIMERS || true
 }
 
 trap 'exit 1' HUP INT TERM

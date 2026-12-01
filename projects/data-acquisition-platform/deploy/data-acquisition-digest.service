@@ -1,5 +1,5 @@
 [Unit]
-Description=Data acquisition platform daily summary email
+Description=Data acquisition platform daily digest
 
 [Service]
 Type=oneshot

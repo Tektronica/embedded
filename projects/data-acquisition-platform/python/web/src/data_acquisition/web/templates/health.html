@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="refresh" content="60">
-    <title>System health · Data acquisition platform</title>
+    <title>Operations · Data acquisition platform</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   </head>
   <body class="min-h-screen bg-muted text-foreground antialiased">
@@ -14,39 +14,38 @@
         <div class="flex items-center justify-between gap-3 py-3">
           <a class="text-sm font-semibold" href="{{ url_for('dashboard') }}">Data platform</a>
         </div>
-        {{ primary_navigation('health') }}
+        {{ primary_navigation('operations') }}
       </div>
     </header>
 
     <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
       <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
-        <h1 class="text-lg font-semibold">System health</h1>
-        <p class="mt-1 text-sm text-muted-foreground">Read-only status for registered devices, data freshness, and systemd services.</p>
+        <h1 class="text-lg font-semibold">Operations</h1>
+        <p class="mt-1 text-sm text-muted-foreground">Read-only status for nodes, devices, data freshness, and systemd services.</p>
         <h2 class="mt-4 text-lg font-semibold">Devices</h2>
-        <p class="mt-1 text-sm text-muted-foreground">Health is based on the latest stored observation and configured freshness interval. Last contact is when the node most recently delivered accepted data.</p>
-        {% if sensors %}
+        <p class="mt-1 text-sm text-muted-foreground">Device health uses the latest stored observation and configured freshness interval. Node contact updates when accepted records are stored.</p>
+        {% if devices %}
           <ul class="mt-4 space-y-3 md:hidden" aria-label="Device health">
-            {% for sensor in sensors %}
+            {% for device in devices %}
               <li class="rounded-md border border-border p-3">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
-                    <p class="font-medium">{{ sensor.display_name or sensor.label }}</p>
-                    {% if sensor.display_name %}<p class="text-xs text-muted-foreground">{{ sensor.label }}</p>{% endif %}
-                    <p class="break-all text-xs text-muted-foreground">{{ sensor.sensor_id }}</p>
-                    <p class="text-xs text-muted-foreground">{{ sensor.location_id }}</p>
+                    <p class="font-medium">{{ device.record.display_name or device.record.device_id }}</p>
+                    <p class="break-all text-xs text-muted-foreground">{{ device.record.device_id }}</p>
+                    <p class="text-xs text-muted-foreground">{{ device.record.device_type }} · {{ device.record.location_id }}</p>
                   </div>
-                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if sensor.status == 'Stale' or sensor.status == 'Disabled' }}">{{ sensor.status }}</span>
+                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if device.status == 'Stale' or device.status == 'Disabled' }}">{{ device.status }}</span>
                 </div>
                 <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
                   <div>
                     <dt class="text-muted-foreground">Source / node</dt>
-                    <dd class="mt-1 break-all">{{ sensor.source }} · node {{ sensor.node_id }}</dd>
+                    <dd class="mt-1 break-all">{{ device.record.source }} · {{ device.record.node_id }}</dd>
                   </div>
                   <div>
                     <dt class="text-muted-foreground">Last activity</dt>
                     <dd class="mt-1">
-                      <span class="block">Observed: {{ sensor.latest_observation_at.strftime('%b %d, %H:%M %Z') if sensor.latest_observation_at else 'Never' }}</span>
-                      <span class="block">Received: {{ sensor.node_last_contact_at.strftime('%b %d, %H:%M %Z') if sensor.node_last_contact_at else 'Not yet received' }}</span>
+                      <span class="block">Observed: {{ device.record.last_observed_at.astimezone().strftime('%b %d, %H:%M %Z') if device.record.last_observed_at else 'Never' }}</span>
+                      <span class="block">Received: {{ device.record.last_contact_at.astimezone().strftime('%b %d, %H:%M %Z') if device.record.last_contact_at else 'Not yet received' }}</span>
                     </dd>
                   </div>
                 </dl>
@@ -57,31 +56,30 @@
             <table class="w-full min-w-[42rem] text-left text-sm">
               <thead class="border-b border-border text-xs text-muted-foreground">
                 <tr>
-                  <th class="px-2 py-2 font-medium">Device / location</th>
-                  <th class="px-2 py-2 font-medium">Source / node</th>
+                  <th class="px-2 py-2 font-medium">Device / type / location</th>
+                  <th class="px-2 py-2 font-medium">Node</th>
                   <th class="px-2 py-2 font-medium">Status</th>
                   <th class="px-2 py-2 font-medium">Last activity</th>
                 </tr>
               </thead>
               <tbody>
-                {% for sensor in sensors %}
+                {% for device in devices %}
                   <tr class="border-b border-border last:border-0">
                     <td class="px-2 py-3">
-                      <span class="block font-medium">{{ sensor.display_name or sensor.label }}</span>
-                      {% if sensor.display_name %}<span class="block text-xs text-muted-foreground">{{ sensor.label }}</span>{% endif %}
-                      <span class="block break-all text-xs text-muted-foreground">{{ sensor.sensor_id }}</span>
-                      <span class="block text-xs text-muted-foreground">{{ sensor.location_id }}</span>
+                      <span class="block font-medium">{{ device.record.display_name or device.record.device_id }}</span>
+                      <span class="block break-all text-xs text-muted-foreground">{{ device.record.device_id }}</span>
+                      <span class="block text-xs text-muted-foreground">{{ device.record.device_type }} · {{ device.record.location_id }}</span>
                     </td>
                     <td class="px-2 py-3">
-                      <span class="block">{{ sensor.source }}</span>
-                      <span class="block break-all text-xs text-muted-foreground">Node {{ sensor.node_id }}</span>
+                      <span class="block">{{ device.record.source }}</span>
+                      <span class="block break-all text-xs text-muted-foreground">{{ device.record.node_id }}</span>
                     </td>
                     <td class="px-2 py-3">
-                      <span class="rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if sensor.status == 'Stale' or sensor.status == 'Disabled' }}">{{ sensor.status }}</span>
+                      <span class="rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if device.status == 'Stale' or device.status == 'Disabled' }}">{{ device.status }}</span>
                     </td>
                     <td class="px-2 py-3 text-xs text-muted-foreground">
-                      <span class="block">Observed: {{ sensor.latest_observation_at.strftime('%b %d, %H:%M %Z') if sensor.latest_observation_at else 'Never' }}</span>
-                      <span class="block">Received: {{ sensor.node_last_contact_at.strftime('%b %d, %H:%M %Z') if sensor.node_last_contact_at else 'Not yet received' }}</span>
+                      <span class="block">Observed: {{ device.record.last_observed_at.astimezone().strftime('%b %d, %H:%M %Z') if device.record.last_observed_at else 'Never' }}</span>
+                      <span class="block">Received: {{ device.record.last_contact_at.astimezone().strftime('%b %d, %H:%M %Z') if device.record.last_contact_at else 'Not yet received' }}</span>
                     </td>
                   </tr>
                 {% endfor %}
@@ -95,7 +93,7 @@
 
       <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
         <h2 class="text-lg font-semibold">Services and timers</h2>
-        <p class="mt-1 text-sm text-muted-foreground">Status is read from systemd on this Raspberry Pi. Configuration and restart actions remain available through the documented CLI and SSH procedures.</p>
+        <p class="mt-1 text-sm text-muted-foreground">Status is read from systemd on this node. Configuration and restart actions remain available through the documented CLI and SSH procedures.</p>
         <ul class="mt-4 divide-y divide-border">
           {% for unit in units %}
             <li class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">

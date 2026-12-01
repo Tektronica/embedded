@@ -1,5 +1,5 @@
 [Unit]
-Description=Data acquisition platform collection service
+Description=Data acquisition platform acquisition service
 Wants=time-sync.target
 After=network.target time-sync.target
 

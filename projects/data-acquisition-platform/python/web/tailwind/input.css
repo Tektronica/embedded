@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@source "../src/weather_station/web/templates";
+@source "../src/data_acquisition/web/templates";
 
 /* shadcn/ui base palette (neutral), as Tailwind theme tokens */
 @theme {

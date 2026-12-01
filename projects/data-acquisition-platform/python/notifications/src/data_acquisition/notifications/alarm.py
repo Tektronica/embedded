@@ -16,7 +16,7 @@ from data_acquisition.notifications.contracts import Notifier
 from data_acquisition.notifications.email import EmailNotifier
 from data_acquisition.notifications.settings import AlarmSettings, load_smtp_settings
 from data_acquisition.shared.contracts import MeasurementReader
-from data_acquisition.shared.db.sqlite_reader import SQLiteMeasurementReader
+from data_acquisition.shared.db.sqlite_reader import SQLiteRecordReader
 from data_acquisition.shared.errors import PlatformError
 from data_acquisition.shared.measurements import StoredMeasurement
 from data_acquisition.shared.registry import get_property_definition, get_sensor_definition
@@ -104,7 +104,7 @@ def main() -> None:
     settings = AlarmSettings.from_config()
     succeeded = run_alarms(
         settings,
-        SQLiteMeasurementReader(settings.database_path),
+        SQLiteRecordReader(settings.database_path),
         AlarmStateStore(settings.state_path),
         lambda: EmailNotifier(load_smtp_settings()),
         datetime.now().astimezone(),

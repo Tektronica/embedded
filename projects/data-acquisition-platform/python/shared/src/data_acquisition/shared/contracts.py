@@ -4,6 +4,14 @@ from typing import Protocol
 from uuid import UUID
 
 from data_acquisition.shared.measurements import Measurement, StoredMeasurement
+from data_acquisition.shared.records import (
+    ArtifactRecord,
+    DeviceInfo,
+    EventRecord,
+    NodeInfo,
+    ObservationRecord,
+    StreamDefinition,
+)
 
 
 @dataclass(frozen=True)
@@ -26,7 +34,25 @@ class RegisteredSensor:
         return self.device_id
 
 
-class MeasurementReader(Protocol):
+class RecordReader(Protocol):
+    def nodes(self) -> list[NodeInfo]: ...
+    def devices(self) -> list[DeviceInfo]: ...
+    def streams(self, device_id: str | None = None) -> list[StreamDefinition]: ...
+    def recent_observations(
+        self, since: datetime | None = None, limit: int = 100
+    ) -> list[ObservationRecord]: ...
+    def observations(
+        self, device_id: str, stream_key: str, since: datetime | None = None, limit: int = 3000
+    ) -> list[ObservationRecord]: ...
+    def events(
+        self, since: datetime | None = None, event_type: str | None = None, limit: int = 3000
+    ) -> list[EventRecord]: ...
+    def artifacts(
+        self, device_id: str | None = None, since: datetime | None = None, limit: int = 3000
+    ) -> list[ArtifactRecord]: ...
+
+
+class MeasurementReader(RecordReader, Protocol):
     def registered_sensors(self) -> list[RegisteredSensor]: ...
     def sensor_type(self, sensor_id: str) -> str | None: ...
     def latest(self) -> list[StoredMeasurement]: ...
@@ -41,7 +67,35 @@ class MeasurementReader(Protocol):
     ) -> list[StoredMeasurement]: ...
 
 
-class MeasurementWriter(Protocol):
+class RecordWriter(Protocol):
+    def register_node(
+        self, node_id: str, source: str, credential_hash: str | None = None
+    ) -> None: ...
+    def register_device(
+        self,
+        device_id: str,
+        node_id: str,
+        device_type: str,
+        device_key: str | None = None,
+        display_name: str | None = None,
+        location_id: str | None = None,
+    ) -> None: ...
+    def register_stream(self, stream: StreamDefinition) -> None: ...
+    def save_observation(self, observation: ObservationRecord) -> bool: ...
+    def save_event(self, event: EventRecord) -> bool: ...
+    def save_artifact(self, artifact: ArtifactRecord) -> bool: ...
+
+
+class ConfigurationWriter(Protocol):
+    def set_node_metadata(
+        self, node_id: str, display_name: str | None, location_id: str
+    ) -> bool: ...
+    def set_device_metadata(
+        self, device_id: str, display_name: str | None, location_id: str
+    ) -> bool: ...
+
+
+class MeasurementWriter(RecordWriter, Protocol):
     def register_sensor(
         self,
         sensor_id: str,

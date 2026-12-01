@@ -3,10 +3,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 SYSTEMD_UNITS = (
-    "weather-acquisition.service",
-    "weather-web.service",
-    "weather-alarm.timer",
-    "weather-digest.timer",
+    "data-acquisition.service",
+    "data-acquisition-web.service",
+    "data-acquisition-alarm.timer",
+    "data-acquisition-digest.timer",
 )
 
 

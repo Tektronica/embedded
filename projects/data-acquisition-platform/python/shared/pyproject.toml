@@ -13,4 +13,4 @@ dependencies = ["pydantic>=2,<3", "python-dotenv"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"data_acquisition.shared.db" = ["schema.sql"]
+"data_acquisition.shared.db" = ["schema.sql", "legacy_schema.sql"]

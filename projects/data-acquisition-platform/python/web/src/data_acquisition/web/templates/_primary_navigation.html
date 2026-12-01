@@ -1,10 +1,13 @@
 {% macro primary_navigation(active) -%}
   <nav class="flex border-b border-border" aria-label="Primary navigation">
     <a href="{{ url_for('dashboard') }}"
-       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'dashboard' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
-       {% if active == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
-    <a href="{{ url_for('health') }}"
-       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'health' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
-       {% if active == 'health' %}aria-current="page"{% endif %}>System health</a>
+       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'overview' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
+       {% if active == 'overview' %}aria-current="page"{% endif %}>Overview</a>
+    <a href="{{ url_for('streams') }}"
+       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'streams' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
+       {% if active == 'streams' %}aria-current="page"{% endif %}>Streams</a>
+    <a href="{{ url_for('operations') }}"
+       class="-mb-px flex-1 border-b-2 px-3 py-3 text-center text-sm font-medium md:flex-none md:text-left {{ 'border-primary text-foreground' if active == 'operations' else 'border-transparent text-muted-foreground hover:text-foreground' }}"
+       {% if active == 'operations' %}aria-current="page"{% endif %}>Operations</a>
   </nav>
 {%- endmacro %}

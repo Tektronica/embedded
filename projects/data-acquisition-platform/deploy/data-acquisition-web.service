@@ -1,6 +1,6 @@
 [Unit]
 Description=Data acquisition platform dashboard
-After=network.target weather-acquisition.service
+After=network.target data-acquisition.service
 
 [Service]
 User=pi

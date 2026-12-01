@@ -9,7 +9,7 @@ from data_acquisition.acquisition.settings import AcquisitionSettings
 from data_acquisition.acquisition.scheduler import AcquisitionScheduler
 from data_acquisition.acquisition.sources.local.detection import SensorDetector
 from data_acquisition.acquisition.sources.local.factory import SensorFactory
-from data_acquisition.shared.db.sqlite_writer import SQLiteMeasurementWriter
+from data_acquisition.shared.db.sqlite_writer import SQLiteRecordWriter
 from data_acquisition.shared.settings import load_env
 
 
@@ -18,7 +18,7 @@ def main() -> None:
     settings = AcquisitionSettings.from_config()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     detected = SensorDetector(SensorFactory()).detect(settings.sensors)
-    recorder = RecordingService(SQLiteMeasurementWriter(settings.database_path))
+    recorder = RecordingService(SQLiteRecordWriter(settings.database_path))
     pairing_token = load_pairing_token(os.environ)
     has_remote_devices = recorder.has_remote_devices()
     if not detected and pairing_token is None and not has_remote_devices:
