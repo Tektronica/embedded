@@ -34,8 +34,15 @@ enrollment and observation API are documented in [Remote ESP32 nodes](docs/hardw
 
 The authenticated overview shows node and instrument status with a trend chart for numeric
 streams. Select a node/instrument stream, optionally compare it with another stream using the
-same unit, and switch to a paginated table of aggregated samples. Trends cover the last 30 days
-and are limited to 480 time buckets per stream.
+same unit, and switch to a paginated table of aggregated samples. Choose a 24-hour, 7-day, or
+30-day preset, or enter a custom date range; options are limited by configured `retention_days`
+and the dashboard's 30-day maximum. Trends are aggregated to at most 480 time buckets per stream.
+The chart only reads history; acquisition permanently deletes observations older than the
+configured `retention_days` during scheduled pruning, so older history may no longer be available.
+
+Status badges describe operational state: **Online**, **Offline**, **Disabled**, or **Awaiting
+data**. Online/offline is based on recent node contact or instrument observations; Disabled is
+the administrative enablement state. Remote nodes can be disabled with the registry CLI.
 
 ## Operations
 
