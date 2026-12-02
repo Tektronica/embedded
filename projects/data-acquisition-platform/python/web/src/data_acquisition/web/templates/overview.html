@@ -34,127 +34,40 @@
           <h1 class="text-lg font-semibold">Overview</h1>
           <p class="mt-1 text-sm text-muted-foreground">Nodes, instruments, streams, and recent activity.</p>
         </div>
-        <dl class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div class="rounded-lg border border-border bg-card p-4">
+        <dl class="grid grid-cols-3 gap-2">
+          <div class="rounded-lg border border-border bg-card p-3">
             <dt class="text-xs text-muted-foreground">Nodes</dt>
-            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.node_count }}</dd>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ view.node_count }}</dd>
           </div>
-          <div class="rounded-lg border border-border bg-card p-4">
+          <div class="rounded-lg border border-border bg-card p-3">
             <dt class="text-xs text-muted-foreground">Instruments</dt>
-            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.instrument_count }}</dd>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ view.instrument_count }}</dd>
           </div>
-          <div class="rounded-lg border border-border bg-card p-4">
+          <div class="rounded-lg border border-border bg-card p-3">
             <dt class="text-xs text-muted-foreground">Streams</dt>
-            <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ view.stream_count }}</dd>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ view.stream_count }}</dd>
           </div>
         </dl>
-      </section>
-
-      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
-        <h2 class="text-lg font-semibold">Nodes</h2>
-        {% if view.nodes %}
-          <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {% for node in view.nodes %}
-              <li class="rounded-md border border-border p-3">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0">
-                    <p class="break-words text-sm font-medium">{{ node.display_name or node.node_id }}</p>
-                    {% if node.display_name %}<p class="break-all text-xs text-muted-foreground">{{ node.node_id }}</p>{% endif %}
-                    <p class="text-xs text-muted-foreground">{{ node.source }} · {{ node.instrument_count }} instrument{{ '' if node.instrument_count == 1 else 's' }}</p>
-                  </div>
-                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if not node.enabled }}">{{ 'Enabled' if node.enabled else 'Disabled' }}</span>
-                </div>
-                <p class="mt-2 text-xs text-muted-foreground">Location · {{ node.location_id }}</p>
-                <p class="mt-2 text-xs text-muted-foreground">Last contact {{ node.last_contact_at.astimezone().strftime('%b %d, %H:%M %Z') if node.last_contact_at else 'Never' }}</p>
-                {% if authenticated %}
-                  <form class="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('update_node_metadata', node_id=node.node_id) }}" method="post">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <label class="text-xs text-muted-foreground">Display name
-                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="display_name" maxlength="128" value="{{ node.display_name or '' }}" placeholder="{{ node.node_id }}">
-                    </label>
-                    <label class="text-xs text-muted-foreground">Location
-                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="location_id" maxlength="128" value="{{ node.location_id if node.location_id != 'unassigned' else '' }}" placeholder="unassigned">
-                    </label>
-                    <button class="self-end rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90" type="submit">Save</button>
-                  </form>
-                {% endif %}
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No nodes are registered.</p>
-        {% endif %}
-      </section>
-
-      <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
-        <h2 class="text-lg font-semibold">Instruments</h2>
-        {% if view.instruments %}
-          <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {% for item in view.instruments %}
-              <li class="rounded-md border border-border p-3">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0">
-                    <p class="break-words font-medium">{{ item.label }}</p>
-                    <p class="break-all text-xs text-muted-foreground">{{ item.record.instrument_id }}</p>
-                  </div>
-                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if item.status == 'Stale' or item.status == 'Disabled' }}">{{ item.status }}</span>
-                </div>
-                <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                  <div>
-                    <dt class="text-muted-foreground">Type / location</dt>
-                    <dd class="mt-1 break-words">{{ item.record.instrument_type }} · {{ item.record.location_id }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-muted-foreground">Node</dt>
-                    <dd class="mt-1 break-words">{{ item.node_label }}{% if item.node_label != item.record.node_id %}<span class="block break-all text-muted-foreground">{{ item.record.node_id }}</span>{% endif %} · {{ item.record.source }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-muted-foreground">Streams</dt>
-                    <dd class="mt-1">{{ item.record.stream_count }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-muted-foreground">Last observation</dt>
-                    <dd class="mt-1">{{ item.record.last_observed_at.astimezone().strftime('%b %d, %H:%M %Z') if item.record.last_observed_at else 'Never' }}</dd>
-                  </div>
-                </dl>
-                {% if authenticated %}
-                  <form class="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('update_instrument_metadata', instrument_id=item.record.instrument_id) }}" method="post">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <label class="text-xs text-muted-foreground">Display name
-                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="display_name" maxlength="128" value="{{ item.record.display_name or '' }}" placeholder="{{ item.record.instrument_id }}">
-                    </label>
-                    <label class="text-xs text-muted-foreground">Location
-                      <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="location_id" maxlength="128" value="{{ item.record.location_id if item.record.location_id != 'unassigned' else '' }}" placeholder="unassigned">
-                    </label>
-                    <button class="self-end rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90" type="submit">Save</button>
-                  </form>
-                {% endif %}
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No instruments are registered.</p>
-        {% endif %}
       </section>
 
       <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="text-lg font-semibold">Trends</h2>
-            <p class="mt-1 text-sm text-muted-foreground">30 days of numeric observations, aggregated into time buckets.</p>
+            <p class="mt-1 text-sm text-muted-foreground">{{ trends.range_label }} of numeric observations, aggregated into time buckets.</p>
           </div>
           <div class="flex rounded-md border border-border p-1" aria-label="Trend display">
             <a class="rounded px-3 py-1.5 text-sm font-medium {{ 'bg-muted text-foreground' if trends.mode == 'chart' else 'text-muted-foreground hover:text-foreground' }}"
-               href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='chart') }}"
+               href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='chart', range=trends.range_key, start_date=trends.custom_start_date or None, end_date=trends.custom_end_date or None) }}"
                {% if trends.mode == 'chart' %}aria-current="page"{% endif %}>Chart</a>
             <a class="rounded px-3 py-1.5 text-sm font-medium {{ 'bg-muted text-foreground' if trends.mode == 'table' else 'text-muted-foreground hover:text-foreground' }}"
-               href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='table') }}"
+               href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='table', range=trends.range_key, start_date=trends.custom_start_date or None, end_date=trends.custom_end_date or None) }}"
                {% if trends.mode == 'table' %}aria-current="page"{% endif %}>Table</a>
           </div>
         </div>
 
         {% if trends.options %}
-          <form class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('dashboard') }}" method="get">
+          <form class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4" action="{{ url_for('dashboard') }}" method="get">
             <input type="hidden" name="mode" value="{{ trends.mode }}">
             <input type="hidden" name="page" value="1">
             <label class="text-sm font-medium" for="trend-series">Instrument / stream
@@ -172,11 +85,27 @@
                 {% endfor %}
               </select>
             </label>
-            <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90" type="submit">Update</button>
+            <label class="text-sm font-medium" for="trend-range">Date range
+              <select class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-range" name="range">
+                {% for option in trends.range_options %}
+                  <option value="{{ option.value }}" {{ 'selected' if option.value == trends.range_key }}>{{ option.label }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="text-sm font-medium" for="trend-start-date">Start date <span class="font-normal text-muted-foreground">(custom only)</span>
+              <input class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-start-date" name="start_date" type="date" min="{{ trends.minimum_date }}" max="{{ trends.maximum_date }}" value="{{ trends.custom_start_date }}">
+            </label>
+            <label class="text-sm font-medium" for="trend-end-date">End date <span class="font-normal text-muted-foreground">(custom only)</span>
+              <input class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-end-date" name="end_date" type="date" min="{{ trends.minimum_date }}" max="{{ trends.maximum_date }}" value="{{ trends.custom_end_date }}">
+            </label>
+            <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 sm:col-span-2 lg:col-span-4" type="submit">Update trends</button>
           </form>
 
           {% if trends.selection_error %}
             <p class="mt-3 rounded-md border border-destructive p-3 text-sm text-destructive" role="alert">{{ trends.selection_error }}</p>
+          {% endif %}
+          {% if trends.range_error %}
+            <p class="mt-3 rounded-md border border-destructive p-3 text-sm text-destructive" role="alert">{{ trends.range_error }}</p>
           {% endif %}
 
           {% if trends.mode == 'chart' %}
@@ -215,7 +144,7 @@
                 </div>
                 <figcaption class="mt-2 text-xs text-muted-foreground">
                   {% for item in trends.series %}
-                    <span>{{ item.label }}: {{ item.sample_count }} readings in {{ item.points|length }} buckets{% if item.unit %} ({{ item.unit }}){% endif %}</span>{% if not loop.last %}<span> · </span>{% endif %}
+                    <span>{{ item.label }}: {{ item.sample_count }} reading{{ '' if item.sample_count == 1 else 's' }} in {{ item.points|length }} bucket{{ '' if item.points|length == 1 else 's' }}{% if item.unit %} ({{ item.unit }}){% endif %}</span>{% if not loop.last %}<span> · </span>{% endif %}
                   {% endfor %}
                   {% if trends.comparison_delta is not none %}
                     <p class="mt-2 text-sm font-medium text-foreground">Latest aligned delta (compare − selected): {{ trends.comparison_delta }}{% if trends.series[0].unit %} {{ trends.series[0].unit }}{% endif %} · {{ trends.comparison_at.astimezone().strftime('%b %d, %H:%M %Z') }}</p>
@@ -225,7 +154,7 @@
                 </figcaption>
               </figure>
             {% else %}
-              <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No numeric observations were stored in the last 30 days.</p>
+              <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No numeric observations were stored in this date range.</p>
             {% endif %}
           {% else %}
             {% if trends.table_rows %}
@@ -254,20 +183,22 @@
               <nav class="mt-4 flex items-center justify-between text-sm" aria-label="Trend table pagination">
                 <span class="text-muted-foreground">Page {{ trends.page }} of {{ trends.page_count }}</span>
                 {% if trends.page > 1 %}
-                  <a class="rounded-md border border-border px-3 py-1.5 hover:bg-muted" href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='table', page=trends.page - 1) }}">Previous</a>
+                  <a class="rounded-md border border-border px-3 py-1.5 hover:bg-muted" href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='table', page=trends.page - 1, range=trends.range_key, start_date=trends.custom_start_date or None, end_date=trends.custom_end_date or None) }}">Previous</a>
                 {% endif %}
                 {% if trends.page < trends.page_count %}
-                  <a class="rounded-md border border-border px-3 py-1.5 hover:bg-muted" href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='table', page=trends.page + 1) }}">Next</a>
+                  <a class="rounded-md border border-border px-3 py-1.5 hover:bg-muted" href="{{ url_for('dashboard', series=trends.selected, compare=trends.compared, mode='table', page=trends.page + 1, range=trends.range_key, start_date=trends.custom_start_date or None, end_date=trends.custom_end_date or None) }}">Next</a>
                 {% endif %}
               </nav>
             {% else %}
-              <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No numeric observations were stored in the last 30 days.</p>
+              <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No numeric observations were stored in this date range.</p>
             {% endif %}
           {% endif %}
         {% else %}
           <p class="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No numeric streams are registered.</p>
         {% endif %}
       </section>
+
+      {% include "_entity_cards.html" %}
 
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">

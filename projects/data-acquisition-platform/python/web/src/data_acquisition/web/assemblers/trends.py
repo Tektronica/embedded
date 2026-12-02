@@ -2,7 +2,7 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from data_acquisition.shared.contracts import RecordReader
 from data_acquisition.shared.records import (
@@ -12,9 +12,8 @@ from data_acquisition.shared.records import (
     StreamDefinition,
 )
 
-TREND_WINDOW = timedelta(days=30)
+MAX_TREND_DAYS = 30
 MAX_TREND_BUCKETS = 480
-TREND_BUCKET_SECONDS = math.ceil(TREND_WINDOW.total_seconds() / MAX_TREND_BUCKETS)
 CHART_WIDTH = 960
 CHART_HEIGHT = 320
 PLOT_LEFT = 64
@@ -22,6 +21,17 @@ PLOT_RIGHT = 20
 PLOT_TOP = 20
 PLOT_BOTTOM = 44
 SERIES_COLORS = ("#2563eb", "#ea580c")
+RANGE_PRESETS = (
+    ("24h", "Last 24 hours", 1),
+    ("7d", "Last 7 days", 7),
+    ("30d", "Last 30 days", 30),
+)
+
+
+@dataclass(frozen=True)
+class TrendRangeOption:
+    value: str
+    label: str
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,13 @@ class TrendView:
     table_rows: tuple[TrendTableRow, ...]
     page: int
     page_count: int
+    range_key: str
+    range_label: str
+    range_options: tuple[TrendRangeOption, ...]
+    custom_start_date: str
+    custom_end_date: str
+    minimum_date: str
+    maximum_date: str
     comparison_delta: str | None
     comparison_at: datetime | None
     minimum_label: str
@@ -71,6 +88,7 @@ class TrendView:
     start_label: str
     end_label: str
     selection_error: str | None
+    range_error: str | None
 
 
 class TrendAssembler:
@@ -86,10 +104,30 @@ class TrendAssembler:
         nodes: tuple[NodeInfo, ...],
         mode: str = "chart",
         page: int = 1,
+        range_key: str | None = None,
+        custom_start_date: str | None = None,
+        custom_end_date: str | None = None,
+        retention_days: int = 30,
         now: datetime | None = None,
     ) -> TrendView:
         current_time = now or datetime.now(timezone.utc)
-        since = current_time - TREND_WINDOW
+        range_options = _range_options(retention_days)
+        range_key, since, until, range_error = _resolve_range(
+            range_key,
+            custom_start_date,
+            custom_end_date,
+            retention_days,
+            current_time,
+        )
+        range_option = next(
+            option for option in range_options if option.value == range_key
+        )
+        maximum_days = min(retention_days, MAX_TREND_DAYS)
+        local_now = current_time.astimezone()
+        bucket_seconds = max(
+            1,
+            math.ceil((until - since).total_seconds() / MAX_TREND_BUCKETS),
+        )
         instruments_by_id = {item.instrument_id: item for item in instruments}
         nodes_by_id = {item.node_id: item for item in nodes}
         options = tuple(
@@ -158,8 +196,8 @@ class TrendAssembler:
                 option.instrument_id,
                 option.stream_key,
                 since=since,
-                until=current_time,
-                bucket_seconds=TREND_BUCKET_SECONDS,
+                until=until,
+                bucket_seconds=bucket_seconds,
                 limit=MAX_TREND_BUCKETS,
             )
             for option in selected_options
@@ -176,7 +214,9 @@ class TrendAssembler:
             ]
             for option in selected_options
         }
-        series = _build_series(selected_options, aggregates, since, current_time)
+        series = _build_series(
+            selected_options, aggregates, since, until, bucket_seconds
+        )
         table_rows, actual_page, page_count = _table_page(series, page)
         comparison_delta, comparison_at = _latest_delta(series)
         values = [point.value for item in series for point in item.points]
@@ -186,6 +226,11 @@ class TrendAssembler:
             padding = max(abs(minimum) * 0.05, 1)
             minimum -= padding
             maximum += padding
+        axis_date_format = (
+            "%b %d, %H:%M"
+            if (until - since).total_seconds() <= timedelta(days=2).total_seconds()
+            else "%b %d"
+        )
         return TrendView(
             options=options,
             compare_options=compare_options,
@@ -196,13 +241,23 @@ class TrendAssembler:
             table_rows=table_rows,
             page=actual_page,
             page_count=page_count,
+            range_key=range_key,
+            range_label=range_option.label,
+            range_options=range_options,
+            custom_start_date=custom_start_date or "",
+            custom_end_date=custom_end_date or "",
+            minimum_date=(
+                local_now.date() - timedelta(days=maximum_days - 1)
+            ).isoformat(),
+            maximum_date=local_now.date().isoformat(),
             comparison_delta=comparison_delta,
             comparison_at=comparison_at,
             minimum_label=_format_axis(minimum),
             maximum_label=_format_axis(maximum),
-            start_label=since.astimezone().strftime("%b %d"),
-            end_label=current_time.astimezone().strftime("%b %d"),
+            start_label=since.astimezone().strftime(axis_date_format),
+            end_label=until.astimezone().strftime(axis_date_format),
             selection_error=selection_error,
+            range_error=range_error,
         )
 
 
@@ -240,11 +295,96 @@ def _numeric_metadata(
     return default
 
 
+def _range_options(retention_days: int) -> tuple[TrendRangeOption, ...]:
+    maximum_days = min(retention_days, MAX_TREND_DAYS)
+    presets = tuple(
+        TrendRangeOption(value, label)
+        for value, label, days in RANGE_PRESETS
+        if days <= maximum_days
+    )
+    return (*presets, TrendRangeOption("custom", "Custom dates"))
+
+
+def _resolve_range(
+    range_key: str | None,
+    custom_start_date: str | None,
+    custom_end_date: str | None,
+    retention_days: int,
+    now: datetime,
+) -> tuple[str, datetime, datetime, str | None]:
+    maximum_days = min(retention_days, MAX_TREND_DAYS)
+    options = _range_options(retention_days)
+    available_ranges = {option.value for option in options}
+    default_key = next(
+        value
+        for value, _, days in reversed(RANGE_PRESETS)
+        if days <= maximum_days
+    )
+    selected_range = range_key or default_key
+    if selected_range in {"24h", "7d", "30d"} and selected_range in available_ranges:
+        days = _preset_days(selected_range)
+        return (
+            selected_range,
+            now - timedelta(days=days),
+            now,
+            None,
+        )
+    if selected_range != "custom":
+        return (
+            default_key,
+            now - timedelta(days=_preset_days(default_key)),
+            now,
+            "Choose a range within the configured observation retention.",
+        )
+
+    try:
+        start = date.fromisoformat(custom_start_date or "")
+        end = date.fromisoformat(custom_end_date or "")
+    except ValueError:
+        return (
+            default_key,
+            now - timedelta(days=_preset_days(default_key)),
+            now,
+            "Enter a valid start and end date.",
+        )
+    local_now = now.astimezone()
+    if start > end:
+        error = "Start date must be on or before end date."
+    elif end > local_now.date():
+        error = "End date cannot be in the future."
+    elif (end - start).days + 1 > maximum_days:
+        error = f"Custom range cannot exceed {maximum_days} days of retained history."
+    else:
+        requested_since = datetime.combine(start, time.min).astimezone(timezone.utc)
+        until = min(
+            datetime.combine(end + timedelta(days=1), time.min).astimezone(
+                timezone.utc
+            ),
+            now,
+        )
+        since = max(requested_since, now - timedelta(days=maximum_days))
+        if since >= until:
+            error = f"Custom range cannot exceed {maximum_days} days of retained history."
+        else:
+            return "custom", since, until, None
+    return (
+        default_key,
+        now - timedelta(days=_preset_days(default_key)),
+        now,
+        error,
+    )
+
+
+def _preset_days(range_key: str) -> int:
+    return next(days for value, _, days in RANGE_PRESETS if value == range_key)
+
+
 def _build_series(
     options: tuple[TrendOption, ...],
     aggregates: dict[str, list[ObservationAggregate]],
     since: datetime,
     until: datetime,
+    bucket_seconds: int,
 ) -> tuple[TrendSeries, ...]:
     all_points = [point for values in aggregates.values() for point in values]
     if not all_points:
@@ -288,7 +428,7 @@ def _build_series(
             if (
                 previous_at is not None
                 and (point.observed_at - previous_at).total_seconds()
-                > TREND_BUCKET_SECONDS * 1.5
+                > bucket_seconds * 1.5
             ):
                 groups.append([])
             if not groups:

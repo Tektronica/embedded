@@ -62,5 +62,9 @@ class InvalidStatusConfiguration(PlatformError):
     code = "invalid_status_configuration"
 
 
+class InvalidRetentionConfiguration(PlatformError):
+    code = "invalid_retention_configuration"
+
+
 class InvalidDisplayConfiguration(PlatformError):
     code = "invalid_display_configuration"

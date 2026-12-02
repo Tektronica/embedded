@@ -27,6 +27,7 @@ from data_acquisition.shared.settings import (
     database_path,
     load_config,
     load_env,
+    read_retention_days,
     read_stale_after_minutes,
 )
 from data_acquisition.web.assemblers.health import InstrumentHealthAssembler
@@ -50,6 +51,7 @@ def create_app(
     app.config.from_mapping(
         DATABASE_PATH=database_path(config_path),
         STALE_AFTER=timedelta(minutes=read_stale_after_minutes(document)),
+        RETENTION_DAYS=read_retention_days(document),
         WEB_ADMIN_USERNAME=os.getenv("WEB_ADMIN_USERNAME"),
         WEB_ADMIN_PASSWORD=os.getenv("WEB_ADMIN_PASSWORD"),
         SECRET_KEY=os.getenv("WEB_SESSION_SECRET"),
@@ -128,6 +130,10 @@ def create_app(
             view.nodes,
             mode=mode,
             page=page,
+            range_key=request.args.get("range"),
+            custom_start_date=request.args.get("start_date"),
+            custom_end_date=request.args.get("end_date"),
+            retention_days=app.config["RETENTION_DAYS"],
         )
         authenticated = bool(session.get("operator_authenticated"))
         return make_response(

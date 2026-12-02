@@ -1,0 +1,97 @@
+{% from "_entity_card.html" import entity_card %}
+
+<section class="space-y-3">
+  <h2 class="text-lg font-semibold">Nodes</h2>
+  {% if view.node_cards %}
+    <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {% for item in view.node_cards %}
+        {% set node = item.record %}
+        <li>
+          {% call entity_card(
+            node.display_name or node.node_id,
+            node.node_id if node.display_name else '',
+            item.status,
+            item.status_class,
+            node.source ~ ' · ' ~ node.instrument_count ~ ' instrument' ~ ('' if node.instrument_count == 1 else 's')
+          ) %}
+            {% if node.display_name %}
+              <p class="break-all text-xs text-muted-foreground">Node ID · {{ node.node_id }}</p>
+            {% endif %}
+            <p class="text-xs text-muted-foreground">Location · {{ node.location_id }}</p>
+            <p class="text-xs text-muted-foreground">Last activity · {{ item.last_seen_at.astimezone().strftime('%b %d, %H:%M %Z') if item.last_seen_at else 'Never' }}</p>
+            {% if authenticated %}
+              <form class="grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('update_node_metadata', node_id=node.node_id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="text-xs text-muted-foreground">Display name
+                  <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="display_name" maxlength="128" value="{{ node.display_name or '' }}" placeholder="{{ node.node_id }}">
+                </label>
+                <label class="text-xs text-muted-foreground">Location
+                  <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="location_id" maxlength="128" value="{{ node.location_id if node.location_id != 'unassigned' else '' }}" placeholder="unassigned">
+                </label>
+                <button class="self-end rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90" type="submit">Save</button>
+              </form>
+            {% endif %}
+          {% endcall %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No nodes are registered.</p>
+  {% endif %}
+</section>
+
+<section class="space-y-3">
+  <h2 class="text-lg font-semibold">Instruments</h2>
+  {% if view.instruments %}
+    <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {% for item in view.instruments %}
+        <li>
+          {% call entity_card(
+            item.label,
+            item.record.instrument_id,
+            item.status,
+            item.status_class,
+            item.record.instrument_type ~ ' · ' ~ item.node_label
+          ) %}
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+              <div>
+                <dt class="text-muted-foreground">Type</dt>
+                <dd class="mt-1 break-words">{{ item.record.instrument_type }}</dd>
+              </div>
+              <div>
+                <dt class="text-muted-foreground">Location</dt>
+                <dd class="mt-1 break-words">{{ item.record.location_id }}</dd>
+              </div>
+              <div>
+                <dt class="text-muted-foreground">Node</dt>
+                <dd class="mt-1 break-words">{{ item.node_label }} · {{ item.record.source }}</dd>
+              </div>
+              <div>
+                <dt class="text-muted-foreground">Streams</dt>
+                <dd class="mt-1">{{ item.record.stream_count }}</dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-muted-foreground">Last observation</dt>
+                <dd class="mt-1">{{ item.record.last_observed_at.astimezone().strftime('%b %d, %H:%M %Z') if item.record.last_observed_at else 'Never' }}</dd>
+              </div>
+            </dl>
+            {% if authenticated %}
+              <form class="grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" action="{{ url_for('update_instrument_metadata', instrument_id=item.record.instrument_id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="text-xs text-muted-foreground">Display name
+                  <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="display_name" maxlength="128" value="{{ item.record.display_name or '' }}" placeholder="{{ item.record.instrument_id }}">
+                </label>
+                <label class="text-xs text-muted-foreground">Location
+                  <input class="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground" type="text" name="location_id" maxlength="128" value="{{ item.record.location_id if item.record.location_id != 'unassigned' else '' }}" placeholder="unassigned">
+                </label>
+                <button class="self-end rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90" type="submit">Save</button>
+              </form>
+            {% endif %}
+          {% endcall %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No instruments are registered.</p>
+  {% endif %}
+</section>

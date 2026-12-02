@@ -15,8 +15,10 @@ from data_acquisition.shared.settings import (
     load_config,
     read_int,
     read_positive_int,
+    read_retention_days,
     read_section,
 )
+from data_acquisition.shared.errors import InvalidRetentionConfiguration
 
 ACQUISITION_KEYS = frozenset(
     {"poll_interval_seconds", "retention_days", "local_instruments"}
@@ -52,6 +54,10 @@ class AcquisitionSettings:
         )
         if not 1 <= port <= 65535:
             raise InvalidIngestionConfiguration("Config key 'ingestion.port' must be from 1 to 65535")
+        try:
+            retention_days = read_retention_days(document)
+        except InvalidRetentionConfiguration as error:
+            raise InvalidAcquisitionConfiguration(str(error)) from error
         return cls(
             database_path=database_path(config_path),
             poll_interval_seconds=read_positive_int(
@@ -61,9 +67,7 @@ class AcquisitionSettings:
                 60,
                 InvalidAcquisitionConfiguration,
             ),
-            retention_days=read_positive_int(
-                section, "acquisition", "retention_days", 30, InvalidAcquisitionConfiguration
-            ),
+            retention_days=retention_days,
             local_instruments=parse_local_instruments(
                 section.get("local_instruments", [])
             ),

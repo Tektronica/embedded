@@ -7,6 +7,7 @@ from dotenv import find_dotenv, load_dotenv
 from data_acquisition.shared.errors import (
     ConfigFileError,
     InvalidDisplayConfiguration,
+    InvalidRetentionConfiguration,
     InvalidStatusConfiguration,
     InvalidStorageConfiguration,
     PlatformError,
@@ -99,6 +100,19 @@ def read_stale_after_minutes(document: dict[str, Any]) -> int:
     status = read_section(document, "status", STATUS_KEYS, InvalidStatusConfiguration)
     return read_positive_int(
         status, "status", "stale_after_minutes", DEFAULT_STALE_AFTER_MINUTES, InvalidStatusConfiguration
+    )
+
+
+def read_retention_days(document: dict[str, Any]) -> int:
+    section = document.get("acquisition", {})
+    if not isinstance(section, dict):
+        raise InvalidRetentionConfiguration("Config section 'acquisition' must be an object")
+    return read_positive_int(
+        section,
+        "acquisition",
+        "retention_days",
+        30,
+        InvalidRetentionConfiguration,
     )
 
 

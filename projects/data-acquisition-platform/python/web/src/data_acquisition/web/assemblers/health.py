@@ -3,12 +3,18 @@ from datetime import datetime, timedelta, timezone
 
 from data_acquisition.shared.contracts import RecordReader
 from data_acquisition.shared.records import InstrumentInfo
+from data_acquisition.web.assemblers.status import (
+    OperationalStatus,
+    operational_status,
+    status_badge_class,
+)
 
 
 @dataclass(frozen=True)
 class InstrumentHealth:
     record: InstrumentInfo
-    status: str
+    status: OperationalStatus
+    status_class: str
 
 
 class InstrumentHealthAssembler:
@@ -22,17 +28,15 @@ class InstrumentHealthAssembler:
             self._reader.instruments(),
             key=lambda item: (item.location_id, item.instrument_type, item.instrument_id),
         )
-        return tuple(
-            InstrumentHealth(instrument, _status(instrument, current_time, self._stale_after))
-            for instrument in instruments
-        )
-
-
-def _status(instrument: InstrumentInfo, now: datetime, stale_after: timedelta) -> str:
-    if not instrument.enabled:
-        return "Disabled"
-    if instrument.last_observed_at is None:
-        return "No observations"
-    if now - instrument.last_observed_at > stale_after:
-        return "Stale"
-    return "Reporting"
+        result: list[InstrumentHealth] = []
+        for instrument in instruments:
+            status = operational_status(
+                instrument.enabled,
+                instrument.last_observed_at,
+                current_time,
+                self._stale_after,
+            )
+            result.append(
+                InstrumentHealth(instrument, status, status_badge_class(status))
+            )
+        return tuple(result)

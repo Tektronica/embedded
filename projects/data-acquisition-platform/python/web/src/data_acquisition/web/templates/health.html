@@ -23,7 +23,7 @@
         <h1 class="text-lg font-semibold">Operations</h1>
         <p class="mt-1 text-sm text-muted-foreground">Read-only status for nodes, instruments, data freshness, and systemd services.</p>
         <h2 class="mt-4 text-lg font-semibold">Instruments</h2>
-        <p class="mt-1 text-sm text-muted-foreground">Instrument health uses the latest stored observation and configured freshness interval. Node contact time is tracked separately.</p>
+        <p class="mt-1 text-sm text-muted-foreground">Online and offline use the latest stored observation and configured freshness interval. Disabled is administrative; awaiting data means no observation has arrived yet.</p>
         {% if instruments %}
           <ul class="mt-4 space-y-3 md:hidden" aria-label="Instrument health">
             {% for instrument in instruments %}
@@ -34,7 +34,7 @@
                     <p class="break-all text-xs text-muted-foreground">{{ instrument.record.instrument_id }}</p>
                     <p class="text-xs text-muted-foreground">{{ instrument.record.instrument_type }} · {{ instrument.record.location_id }}</p>
                   </div>
-                  <span class="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if instrument.status == 'Stale' or instrument.status == 'Disabled' }}">{{ instrument.status }}</span>
+                  <span class="shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium {{ instrument.status_class }}">{{ instrument.status }}</span>
                 </div>
                 <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
                   <div>
@@ -75,7 +75,7 @@
                       <span class="block break-all text-xs text-muted-foreground">{{ instrument.record.node_id }}</span>
                     </td>
                     <td class="px-2 py-3">
-                      <span class="rounded-md border border-border px-2 py-0.5 text-xs font-medium {{ 'text-destructive' if instrument.status == 'Stale' or instrument.status == 'Disabled' }}">{{ instrument.status }}</span>
+                      <span class="rounded-md border px-2 py-0.5 text-xs font-medium {{ instrument.status_class }}">{{ instrument.status }}</span>
                     </td>
                     <td class="px-2 py-3 text-xs text-muted-foreground">
                       <span class="block">Observed: {{ instrument.record.last_observed_at.astimezone().strftime('%b %d, %H:%M %Z') if instrument.record.last_observed_at else 'Never' }}</span>

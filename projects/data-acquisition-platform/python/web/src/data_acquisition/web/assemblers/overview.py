@@ -10,6 +10,19 @@ from data_acquisition.shared.records import (
     NodeInfo,
     StreamDefinition,
 )
+from data_acquisition.web.assemblers.status import (
+    OperationalStatus,
+    operational_status,
+    status_badge_class,
+)
+
+
+@dataclass(frozen=True)
+class OverviewNode:
+    record: NodeInfo
+    status: OperationalStatus
+    status_class: str
+    last_seen_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -17,7 +30,8 @@ class OverviewInstrument:
     record: InstrumentInfo
     label: str
     node_label: str
-    status: str
+    status: OperationalStatus
+    status_class: str
 
 
 @dataclass(frozen=True)
@@ -41,6 +55,7 @@ class OverviewView:
     instrument_count: int
     stream_count: int
     nodes: tuple[NodeInfo, ...]
+    node_cards: tuple[OverviewNode, ...]
     instruments: tuple[OverviewInstrument, ...]
     streams: tuple[StreamDefinition, ...]
     events: tuple[EventEntry, ...]
@@ -64,15 +79,27 @@ class OverviewAssembler:
             instrument.instrument_id: instrument.display_name or instrument.instrument_id
             for instrument in instruments
         }
-        overview_instruments = tuple(
-            OverviewInstrument(
-                record=instrument,
-                label=labels[instrument.instrument_id],
-                node_label=node_labels.get(instrument.node_id, instrument.node_id),
-                status=_instrument_status(instrument, current_time, self._stale_after),
-            )
-            for instrument in instruments
+        node_cards = tuple(
+            _overview_node(node, instruments, current_time, self._stale_after)
+            for node in nodes
         )
+        overview_instruments_list: list[OverviewInstrument] = []
+        for instrument in instruments:
+            status = operational_status(
+                instrument.enabled,
+                instrument.last_observed_at,
+                current_time,
+                self._stale_after,
+            )
+            overview_instruments_list.append(
+                OverviewInstrument(
+                    record=instrument,
+                    label=labels[instrument.instrument_id],
+                    node_label=node_labels.get(instrument.node_id, instrument.node_id),
+                    status=status,
+                    status_class=status_badge_class(status),
+                )
+            )
         events = tuple(
             EventEntry(
                 record=item,
@@ -103,21 +130,38 @@ class OverviewAssembler:
             instrument_count=len(instruments),
             stream_count=len(streams),
             nodes=tuple(nodes),
-            instruments=overview_instruments,
+            node_cards=node_cards,
+            instruments=tuple(overview_instruments_list),
             streams=tuple(streams),
             events=events,
             artifacts=artifacts,
         )
 
 
-def _instrument_status(instrument: InstrumentInfo, now: datetime, stale_after: timedelta) -> str:
-    if not instrument.enabled:
-        return "Disabled"
-    if instrument.last_observed_at is None:
-        return "No observations"
-    if now - instrument.last_observed_at > stale_after:
-        return "Stale"
-    return "Reporting"
+def _overview_node(
+    node: NodeInfo,
+    instruments: list[InstrumentInfo],
+    now: datetime,
+    stale_after: timedelta,
+) -> OverviewNode:
+    last_seen_at = node.last_contact_at
+    if node.source == "local":
+        last_seen_at = max(
+            (
+                instrument.last_observed_at
+                for instrument in instruments
+                if instrument.node_id == node.node_id
+                and instrument.last_observed_at is not None
+            ),
+            default=None,
+        )
+    status = operational_status(node.enabled, last_seen_at, now, stale_after)
+    return OverviewNode(
+        record=node,
+        status=status,
+        status_class=status_badge_class(status),
+        last_seen_at=last_seen_at,
+    )
 
 
 def _format_json(value: object) -> str:
