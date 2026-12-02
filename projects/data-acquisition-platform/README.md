@@ -30,6 +30,13 @@ The generic record models and read/write protocols live in [`records.py`](python
 The PlatformIO client firmware and its host-side tests are in [fw/](fw/README.md). The Pi-side
 enrollment and observation API are documented in [Remote ESP32 nodes](docs/hardware-configuration/remote-sensors/README.md).
 
+## Dashboard
+
+The authenticated overview shows node and instrument status with a trend chart for numeric
+streams. Select a node/instrument stream, optionally compare it with another stream using the
+same unit, and switch to a paginated table of aggregated samples. Trends cover the last 30 days
+and are limited to 480 time buckets per stream.
+
 ## Operations
 
 - [Alarms](docs/operations/alarms/README.md)
@@ -38,4 +45,4 @@ enrollment and observation API are documented in [Remote ESP32 nodes](docs/hardw
 - [Startup email](docs/operations/startup-email/README.md)
 - [Troubleshoot services and sensors](docs/operations/troubleshooting/README.md)
 
-The configuration example includes one local AM2302 instrument and a temperature alarm; edit or remove them to match the attached hardware and alert thresholds. The AM2302 and ESP32 node are examples, not platform requirements. The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf).
+The configuration example includes one local AM2302 instrument and a temperature alarm; edit or remove them to match the attached hardware and alert thresholds. Its location and display name are intentionally unset, so the dashboard does not infer a physical location. The AM2302 and ESP32 node are examples, not platform requirements. The AM2302 reference datasheet is in [docs/datasheets](docs/datasheets/AM2302-EN.pdf).

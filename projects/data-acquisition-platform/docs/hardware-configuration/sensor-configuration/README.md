@@ -7,11 +7,9 @@
   "acquisition": {
     "local_instruments": [
       {
-        "instrument_id": "ambient-outdoor-01",
+        "instrument_id": "ambient-01",
         "instrument_type": "temperature_humidity",
         "adapter": "am2302",
-        "location_id": "outdoor",
-        "display_name": "Outdoor ambient",
         "gpio": 4
       }
     ]
@@ -20,6 +18,8 @@
 ```
 
 `instrument_id` is the stable identity used by observations and history. `instrument_type` defines the streams the instrument can produce; `adapter` selects the local driver and is not part of the domain identity. A physical instrument can be moved or renamed without changing its ID or history. `display_name` and `location_id` are optional operator metadata; when omitted, the ID and `unassigned` are shown. Set either in the authenticated dashboard or with the CLI:
+
+If metadata was already saved in the database, omitting it from a later config edit does not erase it. In the dashboard, clear both fields and save to restore the instrument ID and `unassigned` location.
 
 ```bash
 .venv/bin/data-acquisition-registry set-name <instrument-id> <display-name>
