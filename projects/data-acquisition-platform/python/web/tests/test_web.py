@@ -139,12 +139,12 @@ class OverviewTests(WebTestCase):
             b"Nodes",
             b"Instruments",
             b"Streams",
-            b"Recent observations",
+            b"Trends",
+            b"Observation trends",
             b"camera-node",
             b"Entry camera",
             b"camera-01",
             b"frame-rate",
-            b">30 <",
             b"capture.completed",
             b"image/jpeg",
             b"file:///captures/frame.jpg",
@@ -152,7 +152,115 @@ class OverviewTests(WebTestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, response.data)
         self.assertNotIn(b">Streams</a>", response.data)
+        self.assertNotIn(b"Recent observations", response.data)
         self.assertEqual(client.get("/streams").status_code, 404)
+
+    def test_trends_compare_matching_units_and_switch_to_paginated_table(self) -> None:
+        writer = self._writer()
+        writer.register_node("second-node", "remote")
+        writer.register_instrument("camera-02", "second-node", "camera")
+        writer.register_stream(
+            StreamDefinition(
+                instrument_id="camera-02",
+                stream_key="frame-rate",
+                value_type="number",
+                unit="fps",
+                metadata={"label": "Frame rate"},
+            )
+        )
+        now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id=instrument_id,
+                    stream_key="frame-rate",
+                    observed_at=now - timedelta(hours=hour),
+                    value=value,
+                )
+                for hour in range(61)
+                for instrument_id, value in (("camera-01", 30), ("camera-02", 40))
+            ]
+        )
+        client = self._client()
+        selection = {
+            "series": '["camera-01","frame-rate"]',
+            "compare": '["camera-02","frame-rate"]',
+        }
+
+        chart = client.get("/", query_string=selection)
+        self.assertEqual(chart.status_code, 200)
+        self.assertIn(b"Latest aligned delta (compare", chart.data)
+        self.assertIn(b": 10 fps", chart.data)
+
+        table = client.get("/", query_string={**selection, "mode": "table"})
+        self.assertEqual(table.status_code, 200)
+        self.assertIn(b"Page 1 of 2", table.data)
+        self.assertIn(b">Next</a>", table.data)
+
+        second_page = client.get(
+            "/", query_string={**selection, "mode": "table", "page": "2"}
+        )
+        self.assertEqual(second_page.status_code, 200)
+        self.assertIn(b"Page 2 of 2", second_page.data)
+
+    def test_trend_comparison_rejects_a_different_unit(self) -> None:
+        writer = self._writer()
+        writer.register_stream(
+            StreamDefinition(
+                instrument_id="camera-01",
+                stream_key="temperature",
+                value_type="number",
+                unit="Cel",
+            )
+        )
+
+        response = self._client().get(
+            "/",
+            query_string={
+                "series": '["camera-01","frame-rate"]',
+                "compare": '["camera-01","temperature"]',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Choose a trend with the same unit to compare.", response.data)
+        self.assertNotIn(b"Latest aligned delta", response.data)
+
+    def test_trend_values_use_stream_display_unit_conversion(self) -> None:
+        writer = self._writer()
+        writer.register_stream(
+            StreamDefinition(
+                instrument_id="camera-01",
+                stream_key="temperature",
+                value_type="number",
+                unit="K",
+                metadata={
+                    "display_unit": "°C",
+                    "display_scale": 1,
+                    "display_offset": -273.15,
+                },
+            )
+        )
+        writer.save_observation(
+            ObservationRecord(
+                instrument_id="camera-01",
+                stream_key="temperature",
+                observed_at=datetime.now(timezone.utc),
+                value=293.15,
+            )
+        )
+
+        response = self._client().get(
+            "/",
+            query_string={
+                "mode": "table",
+                "series": '["camera-01","temperature"]',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("temperature (°C)".encode(), response.data)
+        self.assertIn(b">20<", response.data)
 
     def test_empty_overview_renders_without_registered_instruments(self) -> None:
         SQLiteRecordWriter(self.database_path)
@@ -161,7 +269,7 @@ class OverviewTests(WebTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"No instruments are registered.", response.data)
-        self.assertIn(b"No observations have been stored.", response.data)
+        self.assertIn(b"No numeric streams are registered.", response.data)
 
 
 class OperationsTests(WebTestCase):
@@ -243,6 +351,13 @@ class OperationsTests(WebTestCase):
 
 
 class AuthenticationTests(WebTestCase):
+    def test_login_card_is_centered_and_constrained_on_mobile(self) -> None:
+        response = self._create_app().test_client().get("/login")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"grid min-h-screen place-items-center", response.data)
+        self.assertIn(b"w-full max-w-sm", response.data)
+
     def test_dashboard_and_operations_require_operator_login(self) -> None:
         client = self._create_app().test_client()
 

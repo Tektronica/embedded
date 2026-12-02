@@ -32,7 +32,7 @@ class AlarmRulesTests(unittest.TestCase):
 
         self.assertEqual(
             read_alarm_rules(document),
-            [AlarmRule("ambient-outdoor-01", "air-temperature", 35.0, 0.0, 1.0)],
+            [AlarmRule("ambient-01", "air-temperature", 35.0, 0.0, 1.0)],
         )
 
     def test_missing_section_means_no_rules(self) -> None:

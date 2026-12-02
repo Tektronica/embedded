@@ -358,12 +358,12 @@ class AcquisitionSettingsTests(unittest.TestCase):
             settings.local_instruments,
             [
                 LocalInstrumentConfig(
-                    "ambient-outdoor-01",
+                    "ambient-01",
                     "temperature_humidity",
                     "am2302",
                     {"gpio": 4},
-                    "outdoor",
-                    "Outdoor ambient",
+                    None,
+                    None,
                 )
             ],
         )

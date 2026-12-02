@@ -93,6 +93,34 @@ class SQLiteRecordReaderTests(unittest.TestCase):
 
         self.assertEqual([item.value for item in history], [292.0, 293.0, 294.0])
 
+    def test_aggregates_numeric_observations_in_time_buckets(self) -> None:
+        writer = self._create_populated_database()
+        start = datetime(2026, 10, 1, tzinfo=timezone.utc)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id="instrument-01",
+                    stream_key="air-temperature",
+                    observed_at=start + timedelta(minutes=minute),
+                    value=value,
+                )
+                for minute, value in ((1, 10), (2, 20), (11, 40))
+            ]
+        )
+
+        buckets = SQLiteRecordReader(self.path).aggregate_observations(
+            "instrument-01",
+            "air-temperature",
+            start,
+            start + timedelta(minutes=20),
+            bucket_seconds=600,
+        )
+
+        self.assertEqual(
+            [(item.value, item.count) for item in buckets],
+            [(15.0, 2), (40.0, 1)],
+        )
+
     def test_latest_observation_before_is_strict_and_returns_one_record(self) -> None:
         writer = self._create_populated_database()
         start = datetime(2026, 10, 1, tzinfo=timezone.utc)
