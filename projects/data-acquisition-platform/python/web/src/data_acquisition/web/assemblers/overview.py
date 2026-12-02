@@ -8,7 +8,7 @@ from data_acquisition.shared.records import (
     EventRecord,
     InstrumentInfo,
     NodeInfo,
-    ObservationRecord,
+    StreamDefinition,
 )
 
 
@@ -18,14 +18,6 @@ class OverviewInstrument:
     label: str
     node_label: str
     status: str
-
-
-@dataclass(frozen=True)
-class ObservationEntry:
-    record: ObservationRecord
-    instrument_label: str
-    unit: str
-    value: str
 
 
 @dataclass(frozen=True)
@@ -50,7 +42,7 @@ class OverviewView:
     stream_count: int
     nodes: tuple[NodeInfo, ...]
     instruments: tuple[OverviewInstrument, ...]
-    observations: tuple[ObservationEntry, ...]
+    streams: tuple[StreamDefinition, ...]
     events: tuple[EventEntry, ...]
     artifacts: tuple[ArtifactEntry, ...]
 
@@ -80,19 +72,6 @@ class OverviewAssembler:
                 status=_instrument_status(instrument, current_time, self._stale_after),
             )
             for instrument in instruments
-        )
-        units = {
-            (stream.instrument_id, stream.stream_key): stream.unit
-            for stream in streams
-        }
-        observations = tuple(
-            ObservationEntry(
-                record=item,
-                instrument_label=labels.get(item.instrument_id, item.instrument_id),
-                unit=units.get((item.instrument_id, item.stream_key), ""),
-                value=_format_value(item.value),
-            )
-            for item in self._reader.recent_observations(limit=12)
         )
         events = tuple(
             EventEntry(
@@ -125,7 +104,7 @@ class OverviewAssembler:
             stream_count=len(streams),
             nodes=tuple(nodes),
             instruments=overview_instruments,
-            observations=observations,
+            streams=tuple(streams),
             events=events,
             artifacts=artifacts,
         )
@@ -139,16 +118,6 @@ def _instrument_status(instrument: InstrumentInfo, now: datetime, stale_after: t
     if now - instrument.last_observed_at > stale_after:
         return "Stale"
     return "Reporting"
-
-
-def _format_value(value: object) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return f"{value:g}" if isinstance(value, float) else str(value)
-    if isinstance(value, str):
-        return value
-    return _format_json(value)
 
 
 def _format_json(value: object) -> str:

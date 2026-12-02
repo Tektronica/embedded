@@ -7,11 +7,9 @@
     "retention_days": 30,
     "local_instruments": [
       {
-        "instrument_id": "ambient-outdoor-01",
+        "instrument_id": "ambient-01",
         "instrument_type": "temperature_humidity",
         "adapter": "am2302",
-        "location_id": "outdoor",
-        "display_name": "Outdoor ambient",
         "gpio": 4
       }
     ]
@@ -25,7 +23,7 @@
   },
   "alarms": [
     {
-      "instrument_id": "ambient-outdoor-01",
+      "instrument_id": "ambient-01",
       "stream_key": "air-temperature",
       "above": 35.0,
       "below": 0.0,

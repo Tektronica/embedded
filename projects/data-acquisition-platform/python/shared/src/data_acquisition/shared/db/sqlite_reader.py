@@ -2,7 +2,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -17,6 +17,7 @@ from data_acquisition.shared.records import (
     EventRecord,
     InstrumentInfo,
     NodeInfo,
+    ObservationAggregate,
     ObservationRecord,
     StreamDefinition,
 )
@@ -225,6 +226,61 @@ class SQLiteRecordReader:
         with self._connection() as connection:
             rows = connection.execute(query, parameters).fetchall()
         return [self._decode_observation(row) for row in reversed(rows)]
+
+    def aggregate_observations(
+        self,
+        instrument_id: str,
+        stream_key: str,
+        since: datetime,
+        until: datetime,
+        bucket_seconds: int,
+        limit: int = 1000,
+    ) -> list[ObservationAggregate]:
+        self._validate_limit(limit)
+        if bucket_seconds < 1:
+            raise ValueError("bucket_seconds must be at least one")
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    CAST(
+                        (
+                            CAST(strftime('%s', o.observed_at) AS INTEGER)
+                            - CAST(strftime('%s', ?) AS INTEGER)
+                        ) / ? AS INTEGER
+                    ) AS bucket,
+                    AVG(o.value_number) AS average_value,
+                    COUNT(*) AS sample_count
+                FROM observations AS o
+                JOIN streams AS s USING (stream_id)
+                WHERE s.instrument_id = ?
+                  AND s.stream_key = ?
+                  AND o.observed_at >= ?
+                  AND o.observed_at <= ?
+                  AND o.value_number IS NOT NULL
+                GROUP BY bucket
+                ORDER BY bucket
+                LIMIT ?
+                """,
+                (
+                    since.astimezone(timezone.utc).isoformat(),
+                    bucket_seconds,
+                    instrument_id,
+                    stream_key,
+                    since.astimezone(timezone.utc).isoformat(),
+                    until.astimezone(timezone.utc).isoformat(),
+                    limit,
+                ),
+            ).fetchall()
+        return [
+            ObservationAggregate(
+                observed_at=since.astimezone(timezone.utc)
+                + timedelta(seconds=int(row["bucket"]) * bucket_seconds),
+                value=float(row["average_value"]),
+                count=int(row["sample_count"]),
+            )
+            for row in rows
+        ]
 
     def events(
         self,

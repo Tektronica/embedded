@@ -69,6 +69,14 @@ class ObservationRecord(BaseModel):
         return value
 
 
+class ObservationAggregate(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observed_at: datetime
+    value: float
+    count: int
+
+
 class EventRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

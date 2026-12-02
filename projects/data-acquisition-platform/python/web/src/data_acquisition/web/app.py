@@ -31,6 +31,7 @@ from data_acquisition.shared.settings import (
 )
 from data_acquisition.web.assemblers.health import InstrumentHealthAssembler
 from data_acquisition.web.assemblers.overview import OverviewAssembler
+from data_acquisition.web.assemblers.trends import TrendAssembler
 from data_acquisition.web.errors import register_error_handlers
 from data_acquisition.web.systemd_status import SystemdStatusProvider, SystemdStatusReader
 
@@ -86,6 +87,7 @@ def create_app(
         app.config["DATABASE_PATH"]
     )
     app.extensions["overview_assembler"] = OverviewAssembler(reader, app.config["STALE_AFTER"])
+    app.extensions["trend_assembler"] = TrendAssembler(reader)
     app.extensions["instrument_health_assembler"] = InstrumentHealthAssembler(
         reader, app.config["STALE_AFTER"]
     )
@@ -108,12 +110,31 @@ def create_app(
 
     @app.get("/")
     def dashboard() -> Response:
+        mode = request.args.get("mode", "chart")
+        if mode not in {"chart", "table"}:
+            abort(400)
+        try:
+            page = int(request.args.get("page", "1"))
+        except ValueError:
+            abort(400)
+        if page < 1:
+            abort(400)
         view = _overview_assembler().assemble()
+        trends = _trend_assembler().assemble(
+            request.args.get("series") or None,
+            request.args.get("compare") or None,
+            view.streams,
+            tuple(item.record for item in view.instruments),
+            view.nodes,
+            mode=mode,
+            page=page,
+        )
         authenticated = bool(session.get("operator_authenticated"))
         return make_response(
             render_template(
                 "overview.html",
                 view=view,
+                trends=trends,
                 editing_enabled=app.config["METADATA_EDITING_ENABLED"],
                 authenticated=authenticated,
                 csrf_token=_csrf_token() if authenticated else None,
@@ -250,6 +271,10 @@ def _reader() -> RecordReader:
 
 def _overview_assembler() -> OverviewAssembler:
     return cast(OverviewAssembler, current_app.extensions["overview_assembler"])
+
+
+def _trend_assembler() -> TrendAssembler:
+    return cast(TrendAssembler, current_app.extensions["trend_assembler"])
 
 
 def _instrument_health_assembler() -> InstrumentHealthAssembler:

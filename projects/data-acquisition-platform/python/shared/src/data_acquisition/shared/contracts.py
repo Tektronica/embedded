@@ -6,6 +6,7 @@ from data_acquisition.shared.records import (
     EventRecord,
     InstrumentInfo,
     NodeInfo,
+    ObservationAggregate,
     ObservationRecord,
     StreamDefinition,
     StreamSpecification,
@@ -23,6 +24,15 @@ class RecordReader(Protocol):
     def observations(
         self, instrument_id: str, stream_key: str, since: datetime | None = None, limit: int = 3000
     ) -> list[ObservationRecord]: ...
+    def aggregate_observations(
+        self,
+        instrument_id: str,
+        stream_key: str,
+        since: datetime,
+        until: datetime,
+        bucket_seconds: int,
+        limit: int = 1000,
+    ) -> list[ObservationAggregate]: ...
     def events(
         self, since: datetime | None = None, event_type: str | None = None, limit: int = 3000
     ) -> list[EventRecord]: ...
