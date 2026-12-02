@@ -6,10 +6,17 @@ from tempfile import TemporaryDirectory
 from data_acquisition.shared.errors import (
     ConfigFileError,
     InvalidDisplayConfiguration,
+    InvalidRetentionConfiguration,
     InvalidStatusConfiguration,
     InvalidStorageConfiguration,
 )
-from data_acquisition.shared.settings import database_path, load_config, read_stale_after_minutes, read_unit_system
+from data_acquisition.shared.settings import (
+    database_path,
+    load_config,
+    read_retention_days,
+    read_stale_after_minutes,
+    read_unit_system,
+)
 from data_acquisition.shared.units import CELSIUS, FAHRENHEIT
 
 
@@ -113,6 +120,23 @@ class StaleAfterMinutesTests(unittest.TestCase):
             read_stale_after_minutes({"status": {"stale_after_minute": 5}})
         with self.assertRaisesRegex(InvalidStatusConfiguration, "must be an object"):
             read_stale_after_minutes({"status": 5})
+
+
+class RetentionDaysTests(unittest.TestCase):
+    def test_defaults_to_thirty_days_and_reads_configured_value(self) -> None:
+        self.assertEqual(read_retention_days({}), 30)
+        self.assertEqual(
+            read_retention_days({"acquisition": {"retention_days": 7}}), 7
+        )
+
+    def test_rejects_invalid_retention_configuration(self) -> None:
+        for value in ("7", True, 0, -1):
+            with self.subTest(value=value):
+                with self.assertRaises(InvalidRetentionConfiguration):
+                    read_retention_days({"acquisition": {"retention_days": value}})
+
+        with self.assertRaisesRegex(InvalidRetentionConfiguration, "must be an object"):
+            read_retention_days({"acquisition": []})
 
 
 class ReadUnitSystemTests(unittest.TestCase):

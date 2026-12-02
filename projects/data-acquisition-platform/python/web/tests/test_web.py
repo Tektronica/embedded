@@ -3,7 +3,7 @@ import re
 import sqlite3
 import unittest
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -153,6 +153,14 @@ class OverviewTests(WebTestCase):
                 self.assertIn(expected, response.data)
         self.assertNotIn(b">Streams</a>", response.data)
         self.assertNotIn(b"Recent observations", response.data)
+        self.assertLess(
+            response.data.index(b"<h2 class=\"text-lg font-semibold\">Trends</h2>"),
+            response.data.index(b"<h2 class=\"text-lg font-semibold\">Nodes</h2>"),
+        )
+        self.assertIn(b"<details", response.data)
+        self.assertIn(b"Online", response.data)
+        self.assertNotIn(b"Enabled", response.data)
+        self.assertNotIn(b"Reporting", response.data)
         self.assertEqual(client.get("/streams").status_code, 404)
 
     def test_trends_compare_matching_units_and_switch_to_paginated_table(self) -> None:
@@ -192,13 +200,22 @@ class OverviewTests(WebTestCase):
         self.assertIn(b"Latest aligned delta (compare", chart.data)
         self.assertIn(b": 10 fps", chart.data)
 
-        table = client.get("/", query_string={**selection, "mode": "table"})
+        table = client.get(
+            "/", query_string={**selection, "mode": "table", "range": "30d"}
+        )
         self.assertEqual(table.status_code, 200)
         self.assertIn(b"Page 1 of 2", table.data)
         self.assertIn(b">Next</a>", table.data)
+        self.assertIn(b"range=30d", table.data)
 
         second_page = client.get(
-            "/", query_string={**selection, "mode": "table", "page": "2"}
+            "/",
+            query_string={
+                **selection,
+                "mode": "table",
+                "page": "2",
+                "range": "30d",
+            },
         )
         self.assertEqual(second_page.status_code, 200)
         self.assertIn(b"Page 2 of 2", second_page.data)
@@ -261,6 +278,102 @@ class OverviewTests(WebTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("temperature (°C)".encode(), response.data)
         self.assertIn(b">20<", response.data)
+
+    def test_trend_range_filters_samples_and_custom_range_is_preserved(self) -> None:
+        writer = self._writer()
+        local_now = datetime.now().astimezone()
+        custom_day = local_now.date() - timedelta(days=3)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="frame-rate",
+                    observed_at=datetime.combine(
+                        custom_day, time(hour=12), tzinfo=local_now.tzinfo
+                    ),
+                    value=111,
+                ),
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="frame-rate",
+                    observed_at=datetime.now(timezone.utc) - timedelta(hours=1),
+                    value=999,
+                ),
+            ]
+        )
+        client = self._client()
+        selection = {"series": '["camera-01","frame-rate"]'}
+
+        recent = client.get(
+            "/", query_string={**selection, "range": "24h", "mode": "table"}
+        )
+        self.assertEqual(recent.status_code, 200)
+        self.assertIn(b">999<", recent.data)
+        self.assertNotIn(b">111<", recent.data)
+
+        custom = client.get(
+            "/",
+            query_string={
+                **selection,
+                "range": "custom",
+                "start_date": custom_day.isoformat(),
+                "end_date": custom_day.isoformat(),
+                "mode": "table",
+            },
+        )
+        self.assertEqual(custom.status_code, 200)
+        self.assertIn(b">111<", custom.data)
+        self.assertNotIn(b">999<", custom.data)
+        self.assertIn(b"range=custom", custom.data)
+        self.assertIn(f"start_date={custom_day.isoformat()}".encode(), custom.data)
+
+    def test_trend_range_is_limited_by_configured_retention(self) -> None:
+        self._write_config(
+            {
+                "storage": {"database_path": str(self.database_path)},
+                "acquisition": {"retention_days": 7},
+            }
+        )
+        self._writer()
+
+        response = self._client().get("/", query_string={"range": "30d"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            b"Choose a range within the configured observation retention.",
+            response.data,
+        )
+        self.assertNotIn(b'value="30d"', response.data)
+        self.assertIn(b'value="7d" selected', response.data)
+
+        overlong_custom_range = self._client().get(
+            "/",
+            query_string={
+                "range": "custom",
+                "start_date": (datetime.now().date() - timedelta(days=7)).isoformat(),
+                "end_date": datetime.now().date().isoformat(),
+            },
+        )
+        self.assertIn(
+            b"Custom range cannot exceed 7 days of retained history.",
+            overlong_custom_range.data,
+        )
+
+    def test_invalid_custom_range_reports_validation_error(self) -> None:
+        self._writer()
+
+        response = self._client().get(
+            "/",
+            query_string={
+                "range": "custom",
+                "start_date": "2025-02-02",
+                "end_date": "2025-02-01",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Start date must be on or before end date.", response.data)
+        self.assertIn(b'value="30d" selected', response.data)
 
     def test_empty_overview_renders_without_registered_instruments(self) -> None:
         SQLiteRecordWriter(self.database_path)
@@ -326,11 +439,11 @@ class OperationsTests(WebTestCase):
         for expected in (
             b"Instrument health",
             b"reporting",
-            b"Reporting",
+            b"Online",
             b"stale",
-            b"Stale",
+            b"Offline",
             b"empty",
-            b"No observations",
+            b"Awaiting data",
             b"disabled",
             b"Disabled",
             b"Services and timers",
