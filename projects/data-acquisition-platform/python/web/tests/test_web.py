@@ -471,20 +471,22 @@ class AuthenticationTests(WebTestCase):
         self.assertIn(b"grid min-h-screen place-items-center", response.data)
         self.assertIn(b"w-full max-w-sm", response.data)
 
-    def test_dashboard_and_operations_require_operator_login(self) -> None:
+    def test_dashboard_and_operations_are_public(self) -> None:
+        SQLiteRecordWriter(self.database_path)
         client = self._create_app().test_client()
 
-        self.assertEqual(client.get("/").status_code, 302)
-        self.assertEqual(client.get("/operations").status_code, 302)
+        self.assertEqual(client.get("/").status_code, 200)
+        self.assertEqual(client.get("/operations").status_code, 200)
 
-    def test_dashboard_is_unavailable_without_credentials(self) -> None:
+    def test_dashboard_renders_without_credentials(self) -> None:
+        SQLiteRecordWriter(self.database_path)
         app = self._create_app(
             WEB_ADMIN_USERNAME=None,
             WEB_ADMIN_PASSWORD=None,
             SECRET_KEY=None,
         )
 
-        self.assertEqual(app.test_client().get("/").status_code, 503)
+        self.assertEqual(app.test_client().get("/").status_code, 200)
 
     def test_missing_database_and_schema_errors_are_service_unavailable(self) -> None:
         client = self._client()

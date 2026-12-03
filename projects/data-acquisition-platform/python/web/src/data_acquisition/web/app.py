@@ -96,20 +96,6 @@ def create_app(
     app.extensions["systemd_status_reader"] = systemd_status_reader or SystemdStatusReader()
     register_error_handlers(app)
 
-    @app.before_request
-    def require_dashboard_authentication() -> Response | WerkzeugResponse | None:
-        if request.endpoint == "static":
-            return None
-        if not app.config["METADATA_EDITING_ENABLED"]:
-            abort(503)
-        if request.endpoint in {"login", "authenticate"}:
-            return None
-        if session.get("operator_authenticated"):
-            return None
-        if request.method == "GET" and not request.path.startswith("/api/"):
-            return redirect(url_for("login"))
-        abort(401)
-
     @app.get("/")
     def dashboard() -> Response:
         mode = request.args.get("mode", "chart")
