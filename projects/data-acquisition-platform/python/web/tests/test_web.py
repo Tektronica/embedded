@@ -204,7 +204,7 @@ class OverviewTests(WebTestCase):
             "/", query_string={**selection, "mode": "table", "range": "30d"}
         )
         self.assertEqual(table.status_code, 200)
-        self.assertIn(b"Page 1 of 2", table.data)
+        self.assertIn(b"Page 1 of 3", table.data)
         self.assertIn(b">Next</a>", table.data)
         self.assertIn(b"range=30d", table.data)
         self.assertIn("Delta (fps)".encode(), table.data)
@@ -222,7 +222,7 @@ class OverviewTests(WebTestCase):
             },
         )
         self.assertEqual(second_page.status_code, 200)
-        self.assertIn(b"Page 2 of 2", second_page.data)
+        self.assertIn(b"Page 2 of 3", second_page.data)
 
     def test_trend_comparison_rejects_a_different_unit(self) -> None:
         writer = self._writer()
@@ -282,6 +282,114 @@ class OverviewTests(WebTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("temperature (°C)".encode(), response.data)
         self.assertIn(b">20<", response.data)
+
+    def test_default_trend_range_preserves_minute_samples(self) -> None:
+        writer = self._writer()
+        observed_at = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="frame-rate",
+                    observed_at=observed_at - timedelta(minutes=5 - minute),
+                    value=minute + 1,
+                )
+                for minute in (0, 1)
+            ]
+        )
+
+        response = self._client().get(
+            "/",
+            query_string={
+                "mode": "table",
+                "series": '["camera-01","frame-rate"]',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'value="24h" selected', response.data)
+        self.assertIn(b'class="px-3 py-2 tabular-nums">1</td>', response.data)
+        self.assertIn(b'class="px-3 py-2 tabular-nums">2</td>', response.data)
+
+    def test_chart_x_axis_fits_one_selected_series(self) -> None:
+        writer = self._writer()
+        observed_at = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="frame-rate",
+                    observed_at=observed_at - timedelta(minutes=minute),
+                    value=minute,
+                )
+                for minute in (5, 4)
+            ]
+        )
+
+        response = self._client().get(
+            "/",
+            query_string={
+                "range": "24h",
+                "series": '["camera-01","frame-rate"]',
+            },
+        )
+        segments = re.findall(rb'<polyline points="([^"]+)"', response.data)
+        x_values = [
+            float(coordinate.split(b",", 1)[0])
+            for coordinate in segments[0].split()
+        ]
+
+        self.assertEqual(len(segments), 1)
+        self.assertGreater(max(x_values) - min(x_values), 100)
+
+    def test_chart_x_axis_uses_the_combined_extent_for_two_series(self) -> None:
+        writer = self._writer()
+        writer.register_node("second-node", "remote")
+        writer.register_instrument("camera-02", "second-node", "camera")
+        writer.register_stream(
+            StreamDefinition(
+                instrument_id="camera-02",
+                stream_key="frame-rate",
+                value_type="number",
+                unit="fps",
+            )
+        )
+        observed_at = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id=instrument_id,
+                    stream_key="frame-rate",
+                    observed_at=observed_at - timedelta(minutes=minute),
+                    value=minute,
+                )
+                for instrument_id, minutes in (
+                    ("camera-01", (3, 2)),
+                    ("camera-02", (5, 4, 3, 2)),
+                )
+                for minute in minutes
+            ]
+        )
+
+        response = self._client().get(
+            "/",
+            query_string={
+                "range": "24h",
+                "series": '["camera-01","frame-rate"]',
+                "compare": '["camera-02","frame-rate"]',
+            },
+        )
+        segments = re.findall(rb'<polyline points="([^"]+)"', response.data)
+        spans = [
+            max(float(point.split(b",", 1)[0]) for point in segment.split())
+            - min(float(point.split(b",", 1)[0]) for point in segment.split())
+            for segment in segments
+        ]
+
+        self.assertEqual(len(spans), 2)
+        self.assertGreater(spans[0], 100)
+        self.assertLess(spans[0], 300)
+        self.assertGreater(spans[1], 500)
 
     def test_trend_range_filters_samples_and_custom_range_is_preserved(self) -> None:
         writer = self._writer()
@@ -348,7 +456,7 @@ class OverviewTests(WebTestCase):
             response.data,
         )
         self.assertNotIn(b'value="30d"', response.data)
-        self.assertIn(b'value="7d" selected', response.data)
+        self.assertIn(b'value="24h" selected', response.data)
 
         overlong_custom_range = self._client().get(
             "/",
@@ -377,7 +485,7 @@ class OverviewTests(WebTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Start date must be on or before end date.", response.data)
-        self.assertIn(b'value="30d" selected', response.data)
+        self.assertIn(b'value="24h" selected', response.data)
 
     def test_empty_overview_renders_without_registered_instruments(self) -> None:
         SQLiteRecordWriter(self.database_path)

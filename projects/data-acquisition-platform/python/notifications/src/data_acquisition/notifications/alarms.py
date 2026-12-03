@@ -28,7 +28,6 @@ class ThresholdEventKind(StrEnum):
 
 class FreshnessEventKind(StrEnum):
     STALE = "stale"
-    REPORTING = "reporting"
 
 
 @dataclass(frozen=True)
@@ -89,10 +88,6 @@ def evaluate_alarms(
         if is_stale and not was_stale:
             events.append(
                 FreshnessEvent(FreshnessEventKind.STALE, instrument_id, last_observed_at)
-            )
-        if was_stale and not is_stale:
-            events.append(
-                FreshnessEvent(FreshnessEventKind.REPORTING, instrument_id, last_observed_at)
             )
 
     thresholds: dict[str, frozenset[str]] = {}
@@ -217,17 +212,10 @@ def _format_event(
             f"{instrument_label} {stream_label.lower()} {event.kind.value} {limit}: "
             f"now {value} ({_format_time(reading.observed_at, now)})"
         )
-    if event.kind is FreshnessEventKind.STALE:
-        if event.last_observed_at is None:
-            return f"{instrument_label} stale: no observations yet"
-        return (
-            f"{instrument_label} stale: no observation since "
-            f"{_format_time(event.last_observed_at, now)}"
-        )
     if event.last_observed_at is None:
-        return f"{instrument_label} reporting again"
+        return f"{instrument_label} stale: no observations yet"
     return (
-        f"{instrument_label} reporting again: last observation "
+        f"{instrument_label} stale: no observation since "
         f"{_format_time(event.last_observed_at, now)}"
     )
 

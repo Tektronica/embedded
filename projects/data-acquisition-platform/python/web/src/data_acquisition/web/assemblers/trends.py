@@ -13,7 +13,7 @@ from data_acquisition.shared.records import (
 )
 
 MAX_TREND_DAYS = 30
-MAX_TREND_BUCKETS = 480
+MAX_TREND_BUCKETS = 1440
 CHART_WIDTH = 960
 CHART_HEIGHT = 320
 PLOT_LEFT = 64
@@ -25,9 +25,16 @@ MIN_Y_TICKS = 4
 MAX_Y_TICKS = 6
 MAX_X_TICKS = 6
 MAX_X_LABELS_ON_NARROW = 4
+MINUTE = timedelta(minutes=1)
 HOUR = timedelta(hours=1)
 DAY = timedelta(days=1)
 X_TICK_STEPS = (
+    MINUTE,
+    2 * MINUTE,
+    5 * MINUTE,
+    10 * MINUTE,
+    15 * MINUTE,
+    30 * MINUTE,
     HOUR,
     3 * HOUR,
     6 * HOUR,
@@ -246,7 +253,7 @@ class TrendAssembler:
             for option in selected_options
         }
         series, y_ticks, x_ticks = _build_chart(
-            selected_options, aggregates, since, until, bucket_seconds
+            selected_options, aggregates, bucket_seconds
         )
         table_rows, actual_page, page_count = _table_page(series, page)
         comparison_delta, comparison_at = _latest_delta(series)
@@ -333,11 +340,7 @@ def _resolve_range(
     maximum_days = min(retention_days, MAX_TREND_DAYS)
     options = _range_options(retention_days)
     available_ranges = {option.value for option in options}
-    default_key = next(
-        value
-        for value, _, days in reversed(RANGE_PRESETS)
-        if days <= maximum_days
-    )
+    default_key = next(value for value, _, days in RANGE_PRESETS if days <= maximum_days)
     selected_range = range_key or default_key
     if selected_range in {"24h", "7d", "30d"} and selected_range in available_ranges:
         days = _preset_days(selected_range)
@@ -431,10 +434,16 @@ def _x_tick_step(start: datetime, end: datetime) -> timedelta:
 
 
 def _aligned_ticks(start: datetime, end: datetime, step: timedelta) -> list[datetime]:
-    """Ticks on local hours (step under a day) or local midnights (daily steps), within
-    start..end. Each tick is built from local wall-clock time, so a DST change shifts the
-    elapsed time between ticks and never their local alignment."""
-    hours = range(0, 24, step // HOUR) if step < DAY else (0,)
+    """Ticks use local minute/hour marks or local midnights, aligned through DST changes."""
+    if step < HOUR:
+        hours = range(24)
+        minutes = range(0, 60, step // MINUTE)
+    elif step < DAY:
+        hours = range(0, 24, step // HOUR)
+        minutes = (0,)
+    else:
+        hours = (0,)
+        minutes = (0,)
     days_between = max(step // DAY, 1)
     ticks: set[datetime] = set()
     day = start.astimezone().date()
@@ -442,9 +451,10 @@ def _aligned_ticks(start: datetime, end: datetime, step: timedelta) -> list[date
     while day <= last_day:
         if day.toordinal() % days_between == 0:
             for hour in hours:
-                moment = datetime.combine(day, time(hour)).astimezone()
-                if start <= moment <= end:
-                    ticks.add(moment)
+                for minute in minutes:
+                    moment = datetime.combine(day, time(hour, minute)).astimezone()
+                    if start <= moment <= end:
+                        ticks.add(moment)
         day += DAY
     return sorted(ticks)
 
@@ -466,8 +476,6 @@ def _x_tick_labels(ticks: list[datetime], step: timedelta) -> list[str]:
 def _build_chart(
     options: tuple[TrendOption, ...],
     aggregates: dict[str, list[ObservationAggregate]],
-    since: datetime,
-    until: datetime,
     bucket_seconds: int,
 ) -> tuple[tuple[TrendSeries, ...], tuple[YTick, ...], tuple[XTick, ...]]:
     all_points = [point for values in aggregates.values() for point in values]
@@ -495,11 +503,14 @@ def _build_chart(
 
     plot_width = CHART_WIDTH - PLOT_LEFT - PLOT_RIGHT
     plot_height = CHART_HEIGHT - PLOT_TOP - PLOT_BOTTOM
-    time_span = max((until - since).total_seconds(), 1)
+    padding = timedelta(seconds=max(bucket_seconds / 2, 1))
+    plot_start = min(point.observed_at for point in all_points) - padding
+    plot_end = max(point.observed_at for point in all_points) + padding
+    time_span = max((plot_end - plot_start).total_seconds(), 1)
     baseline = CHART_HEIGHT - PLOT_BOTTOM
 
     def x(moment: datetime) -> float:
-        return PLOT_LEFT + ((moment - since).total_seconds() / time_span) * plot_width
+        return PLOT_LEFT + ((moment - plot_start).total_seconds() / time_span) * plot_width
 
     def y(value: float) -> float:
         return PLOT_TOP + ((maximum - value) / (maximum - minimum)) * plot_height
@@ -555,8 +566,8 @@ def _build_chart(
     y_ticks = tuple(
         YTick(label=f"{value:.{decimals}f}", y=round(y(value), 2)) for value in tick_values
     )
-    step = _x_tick_step(since, until)
-    ticks = _aligned_ticks(since, until, step)
+    step = _x_tick_step(plot_start, plot_end)
+    ticks = _aligned_ticks(plot_start, plot_end, step)
     labels = _x_tick_labels(ticks, step)
     hide_alternate = len(ticks) > MAX_X_LABELS_ON_NARROW
     x_ticks = tuple(

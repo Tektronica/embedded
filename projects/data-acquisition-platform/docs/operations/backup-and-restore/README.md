@@ -71,7 +71,7 @@ This removes observation records only. Event and artifact records, stream defini
    sudo systemctl start data-acquisition-alarm.timer data-acquisition-digest.timer
    ```
 
-The alarm timer may send a stale alert while instruments begin reporting again. If a timer was intentionally disabled before the reset, leave it disabled rather than starting it here.
+The alarm timer may send a stale alert if an instrument remains without fresh data after the reset. If a timer was intentionally disabled before the reset, leave it disabled rather than starting it here.
 
 ## Reset all readings and remote registrations
 

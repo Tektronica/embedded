@@ -199,6 +199,27 @@ class RunAlarmsTests(unittest.TestCase):
 
         self.assertEqual(len(notifier.sent), 1)
 
+    def test_stale_transition_notifies_once_and_recovery_is_silent(self) -> None:
+        notifier = NotifierFake()
+        reader = ReaderFake([], [instrument("sensor-am2302")])
+
+        run_alarms(self.settings, reader, self.store, notifier.create, NOW)
+        run_alarms(self.settings, reader, self.store, notifier.create, NOW)
+        reader._observations = [temperature(20.0, NOW)]
+        run_alarms(self.settings, reader, self.store, notifier.create, NOW)
+        reader._observations = []
+        run_alarms(
+            self.settings,
+            reader,
+            self.store,
+            notifier.create,
+            NOW + timedelta(minutes=6),
+        )
+
+        self.assertEqual(len(notifier.sent), 2)
+        self.assertIn("stale", notifier.sent[0].body)
+        self.assertIn("stale", notifier.sent[1].body)
+
     def test_many_transitions_share_one_email(self) -> None:
         notifier = NotifierFake()
         other_rule = AlarmRule("sensor-bme280", "air-temperature", 30.0, None, 0.0)

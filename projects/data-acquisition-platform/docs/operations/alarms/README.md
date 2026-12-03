@@ -27,7 +27,7 @@ Each entry in the top-level `alarms` list is one rule for one instrument and str
 
 Set `above`, `below`, or both. Limits and `hysteresis` use the default display units: °C for temperature, hPa for pressure. They stay in °C when `display.temperature_unit` is `"fahrenheit"`. Each instrument and stream pair can appear once. When both limits are set, `above` minus `below` must exceed twice `hysteresis`. An invalid rule stops the run and the unit shows `failed`.
 
-Use `"alarms": []` when no threshold rules are needed. This does not disable stale-instrument alerts; those still apply to every enabled registered instrument while the alarm timer is active.
+Use `"alarms": []` when no threshold rules are needed. This does not disable stale-instrument alerts; those still apply to every enabled registered instrument while the alarm timer is active. Each instrument sends one alert when it first becomes stale. It is silently re-armed when fresh data resumes, so a later outage can send one new alert; recovery does not send an email.
 
 ## Hysteresis
 

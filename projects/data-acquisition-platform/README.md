@@ -36,7 +36,10 @@ The authenticated overview shows node and instrument status with a trend chart f
 streams. Select a node/instrument stream, optionally compare it with another stream using the
 same unit, and switch to a paginated table of aggregated samples. Choose a 24-hour, 7-day, or
 30-day preset, or enter a custom date range; options are limited by configured `retention_days`
-and the dashboard's 30-day maximum. Trends are aggregated to at most 480 time buckets per stream.
+and the dashboard's 30-day maximum. The default range is 24 hours, with at most 1,440 buckets
+per stream to preserve one-minute resolution over that range; wider date ranges aggregate more
+readings into each bucket. The chart's horizontal axis fits the earliest and latest available
+samples across the selected trend or comparison, with tick spacing chosen for that data span.
 The chart only reads history; acquisition permanently deletes observations older than the
 configured `retention_days` during scheduled pruning, so older history may no longer be available.
 

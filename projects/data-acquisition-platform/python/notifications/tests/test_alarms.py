@@ -133,10 +133,10 @@ class StaleTests(unittest.TestCase):
 
         self.assertEqual((new_state, events), (state(stale=True), []))
 
-    def test_fresh_reading_clears_stale(self) -> None:
+    def test_fresh_reading_clears_stale_without_notification(self) -> None:
         new_state, events = evaluate_alarms([RULE], snapshot(20.0), state(stale=True), NOW, STALE_AFTER)
 
-        self.assertEqual(kinds(events), ["reporting"])
+        self.assertEqual(events, [])
         self.assertEqual(new_state, state())
 
     def test_thresholds_hold_while_stale(self) -> None:
@@ -146,10 +146,24 @@ class StaleTests(unittest.TestCase):
 
         self.assertEqual((new_state, events), (state("above", stale=True), []))
 
-    def test_thresholds_are_evaluated_again_when_reporting_resumes(self) -> None:
+    def test_thresholds_are_evaluated_again_when_fresh_data_resumes(self) -> None:
         _, events = evaluate_alarms([RULE], snapshot(10.0), state("above", stale=True), NOW, STALE_AFTER)
 
-        self.assertEqual(kinds(events), ["reporting", "back below"])
+        self.assertEqual(kinds(events), ["back below"])
+
+    def test_each_sensor_gets_its_own_stale_transition(self) -> None:
+        other_rule = AlarmRule("sensor-bme280", "air-temperature", 30.0, None, 0.0)
+
+        new_state, events = evaluate_alarms(
+            [RULE, other_rule],
+            {},
+            state(stale=True),
+            NOW,
+            STALE_AFTER,
+        )
+
+        self.assertEqual(kinds(events), ["stale"])
+        self.assertEqual(new_state.stale, frozenset({"sensor-am2302", "sensor-bme280"}))
 
     def test_unknown_sensor_is_stale_with_no_readings(self) -> None:
         new_state, events = evaluate_alarms([RULE], {}, state(), NOW, STALE_AFTER)
@@ -221,12 +235,11 @@ class FormatTests(unittest.TestCase):
             ThresholdEvent(ThresholdEventKind.BACK_ABOVE, "sensor-am2302", 1.0, celsius_reading(1.5, NOW)),
             FreshnessEvent(FreshnessEventKind.STALE, "sensor-am2302", seen),
             FreshnessEvent(FreshnessEventKind.STALE, "sensor-bme280", None),
-            FreshnessEvent(FreshnessEventKind.REPORTING, "sensor-am2302", NOW),
         ]
 
         notification = format_notification(events, NOW, CELSIUS)
 
-        self.assertEqual(notification.subject, "Data acquisition platform alarm: 6 events")
+        self.assertEqual(notification.subject, "Data acquisition platform alarm: 5 events")
         self.assertEqual(
             notification.body.splitlines(),
             [
@@ -238,7 +251,6 @@ class FormatTests(unittest.TestCase):
                 "now 1.5 °C (34.7 °F) (2026-10-21 14:05 EST)",
                 "sensor-am2302 stale: no observation since 2026-10-21 13:40 EST",
                 "sensor-bme280 stale: no observations yet",
-                "sensor-am2302 reporting again: last observation 2026-10-21 14:05 EST",
             ],
         )
 
