@@ -67,17 +67,17 @@
         </div>
 
         {% if trends.options %}
-          <form class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4" action="{{ url_for('dashboard') }}" method="get">
+          <form class="mt-4 flex flex-wrap items-end gap-3" action="{{ url_for('dashboard') }}" method="get">
             <input type="hidden" name="mode" value="{{ trends.mode }}">
             <input type="hidden" name="page" value="1">
-            <label class="text-sm font-medium" for="trend-series">Instrument / stream
+            <label class="min-w-48 flex-1 text-sm font-medium" for="trend-series">Stream
               <select class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-series" name="series">
                 {% for option in trends.options %}
                   <option value="{{ option.value }}" {{ 'selected' if option.value == trends.selected }}>{{ option.label }}{% if option.unit %} ({{ option.unit }}){% endif %}</option>
                 {% endfor %}
               </select>
             </label>
-            <label class="text-sm font-medium" for="trend-compare">Compare <span class="font-normal text-muted-foreground">(same unit)</span>
+            <label class="min-w-48 flex-1 text-sm font-medium" for="trend-compare">Compare <span class="font-normal text-muted-foreground">(optional, same unit)</span>
               <select class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-compare" name="compare">
                 <option value="">None</option>
                 {% for option in trends.compare_options %}
@@ -85,20 +85,22 @@
                 {% endfor %}
               </select>
             </label>
-            <label class="text-sm font-medium" for="trend-range">Date range
-              <select class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-range" name="range">
+            <label class="w-36 text-sm font-medium" for="trend-range">Range
+              <select class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-range" name="range" onchange="document.getElementById('trend-custom-dates').classList.toggle('hidden', this.value !== 'custom')">
                 {% for option in trends.range_options %}
                   <option value="{{ option.value }}" {{ 'selected' if option.value == trends.range_key }}>{{ option.label }}</option>
                 {% endfor %}
               </select>
             </label>
-            <label class="text-sm font-medium" for="trend-start-date">Start date <span class="font-normal text-muted-foreground">(custom only)</span>
-              <input class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-start-date" name="start_date" type="date" min="{{ trends.minimum_date }}" max="{{ trends.maximum_date }}" value="{{ trends.custom_start_date }}">
-            </label>
-            <label class="text-sm font-medium" for="trend-end-date">End date <span class="font-normal text-muted-foreground">(custom only)</span>
-              <input class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-end-date" name="end_date" type="date" min="{{ trends.minimum_date }}" max="{{ trends.maximum_date }}" value="{{ trends.custom_end_date }}">
-            </label>
-            <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 sm:col-span-2 lg:col-span-4" type="submit">Update trends</button>
+            <div id="trend-custom-dates" class="flex gap-3 {{ 'hidden' if trends.range_key != 'custom' }}">
+              <label class="text-sm font-medium" for="trend-start-date">Start
+                <input class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-start-date" name="start_date" type="date" min="{{ trends.minimum_date }}" max="{{ trends.maximum_date }}" value="{{ trends.custom_start_date }}">
+              </label>
+              <label class="text-sm font-medium" for="trend-end-date">End
+                <input class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" id="trend-end-date" name="end_date" type="date" min="{{ trends.minimum_date }}" max="{{ trends.maximum_date }}" value="{{ trends.custom_end_date }}">
+              </label>
+            </div>
+            <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90" type="submit">Update</button>
           </form>
 
           {% if trends.selection_error %}
@@ -111,36 +113,47 @@
           {% if trends.mode == 'chart' %}
             {% if trends.series|selectattr('points')|list %}
               <figure class="mt-5">
-                <div class="flex flex-wrap gap-x-4 gap-y-2" aria-label="Trend series">
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Trend series">
                   {% for item in trends.series %}
                     <p class="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span class="h-2.5 w-2.5 rounded-full" style="background-color: {{ item.color }}" aria-hidden="true"></span>
-                      {{ item.label }}
+                      <span class="h-2.5 w-2.5 rounded-full {{ 'bg-foreground' if not item.is_comparison }}" style="{{ 'background-color: ' ~ item.color if item.is_comparison }}" aria-hidden="true"></span>
+                      {{ item.label }}{% if item.unit %} ({{ item.unit }}){% endif %}
                     </p>
                   {% endfor %}
                 </div>
-                <div class="mt-3 overflow-x-auto">
-                  <svg class="h-auto min-w-[42rem] w-full" viewBox="0 0 960 320" role="img" aria-labelledby="trend-chart-title trend-chart-description">
+                <div class="relative mt-3 grid grid-cols-[2.75rem_1fr]">
+                  <div class="relative text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+                    {% for tick in trends.y_ticks %}
+                      <span class="absolute right-1 -translate-y-1/2" style="top: {{ (tick.y / 320 * 100)|round(3) }}%">{{ tick.label }}</span>
+                    {% endfor %}
+                  </div>
+                  <svg class="h-56 w-full sm:h-72" viewBox="0 0 960 320" preserveAspectRatio="none" role="img" aria-labelledby="trend-chart-title trend-chart-description">
                     <title id="trend-chart-title">Observation trends</title>
-                    <desc id="trend-chart-description">Numeric observation averages from {{ trends.start_label }} through {{ trends.end_label }}. Values range from {{ trends.minimum_label }} to {{ trends.maximum_label }}{% if trends.series[0].unit %} {{ trends.series[0].unit }}{% endif %}.</desc>
-                    <line x1="64" y1="20" x2="940" y2="20" class="stroke-border"/>
-                    <line x1="64" y1="84" x2="940" y2="84" class="stroke-border"/>
-                    <line x1="64" y1="148" x2="940" y2="148" class="stroke-border"/>
-                    <line x1="64" y1="212" x2="940" y2="212" class="stroke-border"/>
-                    <line x1="64" y1="276" x2="940" y2="276" class="stroke-border"/>
-                    <text x="56" y="24" text-anchor="end" class="fill-muted-foreground text-xs">{{ trends.maximum_label }}</text>
-                    <text x="56" y="280" text-anchor="end" class="fill-muted-foreground text-xs">{{ trends.minimum_label }}</text>
-                    <text x="64" y="306" class="fill-muted-foreground text-xs">{{ trends.start_label }}</text>
-                    <text x="940" y="306" text-anchor="end" class="fill-muted-foreground text-xs">{{ trends.end_label }}</text>
+                    <desc id="trend-chart-description">{{ trends.chart_description }}</desc>
+                    {% for tick in trends.y_ticks %}
+                      <line x1="0" x2="960" y1="{{ tick.y }}" y2="{{ tick.y }}" class="stroke-border" vector-effect="non-scaling-stroke"/>
+                    {% endfor %}
+                    {% for tick in trends.x_ticks %}
+                      <line x1="{{ tick.x }}" x2="{{ tick.x }}" y1="20" y2="276" class="stroke-border" vector-effect="non-scaling-stroke"/>
+                    {% endfor %}
                     {% for item in trends.series %}
+                      {% for area in item.area %}
+                        <polygon points="{{ area }}" class="fill-muted"/>
+                      {% endfor %}
                       {% for segment in item.segments %}
-                        <polyline points="{{ segment }}" fill="none" stroke="{{ item.color }}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <polyline points="{{ segment }}" fill="none" class="{{ 'stroke-foreground' if not item.is_comparison }}" stroke="{{ item.color if item.is_comparison }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
                       {% endfor %}
                       {% for point in item.isolated_points %}
-                        <circle cx="{{ point[0] }}" cy="{{ point[1] }}" r="3" fill="{{ item.color }}"/>
+                        <circle cx="{{ point[0] }}" cy="{{ point[1] }}" r="3" class="{{ 'fill-foreground' if not item.is_comparison }}" fill="{{ item.color if item.is_comparison }}" vector-effect="non-scaling-stroke"/>
                       {% endfor %}
                     {% endfor %}
                   </svg>
+                  <div></div>
+                  <div class="relative mt-1 h-8 text-xs text-muted-foreground" aria-hidden="true">
+                    {% for tick in trends.x_ticks %}
+                      <span class="absolute -translate-x-1/2 whitespace-pre text-center {{ 'hidden sm:block' if tick.hidden_on_narrow }}" style="left: {{ (tick.x / 960 * 100)|round(3) }}%">{{ tick.label }}</span>
+                    {% endfor %}
+                  </div>
                 </div>
                 <figcaption class="mt-2 text-xs text-muted-foreground">
                   {% for item in trends.series %}
@@ -166,6 +179,9 @@
                       {% for item in trends.series %}
                         <th class="px-3 py-2 font-medium">{{ item.label }}{% if item.unit %} ({{ item.unit }}){% endif %}</th>
                       {% endfor %}
+                      {% if trends.series|length == 2 %}
+                        <th class="px-3 py-2 font-medium">Delta{% if trends.series[0].unit %} ({{ trends.series[0].unit }}){% endif %}</th>
+                      {% endif %}
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-border">
@@ -175,6 +191,9 @@
                         {% for value in row.values %}
                           <td class="px-3 py-2 tabular-nums">{{ '%.4g'|format(value) if value is not none else '—' }}</td>
                         {% endfor %}
+                        {% if trends.series|length == 2 %}
+                          <td class="px-3 py-2 tabular-nums">{{ '%.4g'|format(row.delta) if row.delta is not none else '—' }}</td>
+                        {% endif %}
                       </tr>
                     {% endfor %}
                   </tbody>

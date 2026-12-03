@@ -20,7 +20,23 @@ PLOT_LEFT = 64
 PLOT_RIGHT = 20
 PLOT_TOP = 20
 PLOT_BOTTOM = 44
-SERIES_COLORS = ("#2563eb", "#ea580c")
+COMPARISON_COLOR = "#2563eb"
+MIN_Y_TICKS = 4
+MAX_Y_TICKS = 6
+MAX_X_TICKS = 6
+MAX_X_LABELS_ON_NARROW = 4
+HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
+X_TICK_STEPS = (
+    HOUR,
+    3 * HOUR,
+    6 * HOUR,
+    12 * HOUR,
+    DAY,
+    2 * DAY,
+    5 * DAY,
+    7 * DAY,
+)
 RANGE_PRESETS = (
     ("24h", "Last 24 hours", 1),
     ("7d", "Last 7 days", 7),
@@ -47,11 +63,26 @@ class TrendOption:
 
 
 @dataclass(frozen=True)
+class YTick:
+    label: str
+    y: float
+
+
+@dataclass(frozen=True)
+class XTick:
+    label: str
+    x: float
+    hidden_on_narrow: bool
+
+
+@dataclass(frozen=True)
 class TrendSeries:
     label: str
     unit: str
+    is_comparison: bool
     color: str
     points: tuple[ObservationAggregate, ...]
+    area: tuple[str, ...]
     segments: tuple[str, ...]
     isolated_points: tuple[tuple[float, float], ...]
     sample_count: int
@@ -61,6 +92,7 @@ class TrendSeries:
 class TrendTableRow:
     observed_at: datetime
     values: tuple[float | None, ...]
+    delta: float | None
 
 
 @dataclass(frozen=True)
@@ -83,10 +115,9 @@ class TrendView:
     maximum_date: str
     comparison_delta: str | None
     comparison_at: datetime | None
-    minimum_label: str
-    maximum_label: str
-    start_label: str
-    end_label: str
+    y_ticks: tuple[YTick, ...]
+    x_ticks: tuple[XTick, ...]
+    chart_description: str
     selection_error: str | None
     range_error: str | None
 
@@ -214,23 +245,11 @@ class TrendAssembler:
             ]
             for option in selected_options
         }
-        series = _build_series(
+        series, y_ticks, x_ticks = _build_chart(
             selected_options, aggregates, since, until, bucket_seconds
         )
         table_rows, actual_page, page_count = _table_page(series, page)
         comparison_delta, comparison_at = _latest_delta(series)
-        values = [point.value for item in series for point in item.points]
-        minimum = min(values) if values else None
-        maximum = max(values) if values else None
-        if minimum is not None and minimum == maximum:
-            padding = max(abs(minimum) * 0.05, 1)
-            minimum -= padding
-            maximum += padding
-        axis_date_format = (
-            "%b %d, %H:%M"
-            if (until - since).total_seconds() <= timedelta(days=2).total_seconds()
-            else "%b %d"
-        )
         return TrendView(
             options=options,
             compare_options=compare_options,
@@ -252,10 +271,9 @@ class TrendAssembler:
             maximum_date=local_now.date().isoformat(),
             comparison_delta=comparison_delta,
             comparison_at=comparison_at,
-            minimum_label=_format_axis(minimum),
-            maximum_label=_format_axis(maximum),
-            start_label=since.astimezone().strftime(axis_date_format),
-            end_label=until.astimezone().strftime(axis_date_format),
+            y_ticks=y_ticks,
+            x_ticks=x_ticks,
+            chart_description=_chart_description(series, range_option.label),
             selection_error=selection_error,
             range_error=range_error,
         )
@@ -379,49 +397,117 @@ def _preset_days(range_key: str) -> int:
     return next(days for value, _, days in RANGE_PRESETS if value == range_key)
 
 
-def _build_series(
+def _y_scale(minimum: float, maximum: float) -> tuple[list[float], int]:
+    """Picks the smallest 1, 2 or 5 x 10^n step giving at most MAX_Y_TICKS ticks, widening the
+    range outward to tick values. When the step leaves fewer than MIN_Y_TICKS ticks, extra ticks
+    pad alternately below and above the range."""
+    if maximum == minimum:
+        span = max(abs(maximum) * 0.05, 1.0)
+        minimum, maximum = minimum - span / 2, maximum + span / 2
+    exponent = math.floor(math.log10((maximum - minimum) / MAX_Y_TICKS)) - 1
+    while True:
+        for multiplier in (1, 2, 5):
+            step = multiplier * 10.0**exponent
+            first = math.floor(minimum / step + 1e-9)
+            last = math.ceil(maximum / step - 1e-9)
+            if last - first + 1 <= MAX_Y_TICKS:
+                while last - first + 1 < MIN_Y_TICKS:
+                    if (last - first) % 2 == 0:
+                        first -= 1
+                    else:
+                        last += 1
+                decimals = max(0, -exponent)
+                values = [round(index * step, decimals) for index in range(first, last + 1)]
+                return values, decimals
+        exponent += 1
+
+
+def _x_tick_step(start: datetime, end: datetime) -> timedelta:
+    """Smallest step in X_TICK_STEPS giving at most MAX_X_TICKS ticks between start and end."""
+    return next(
+        (step for step in X_TICK_STEPS if len(_aligned_ticks(start, end, step)) <= MAX_X_TICKS),
+        X_TICK_STEPS[-1],
+    )
+
+
+def _aligned_ticks(start: datetime, end: datetime, step: timedelta) -> list[datetime]:
+    """Ticks on local hours (step under a day) or local midnights (daily steps), within
+    start..end. Each tick is built from local wall-clock time, so a DST change shifts the
+    elapsed time between ticks and never their local alignment."""
+    hours = range(0, 24, step // HOUR) if step < DAY else (0,)
+    days_between = max(step // DAY, 1)
+    ticks: set[datetime] = set()
+    day = start.astimezone().date()
+    last_day = end.astimezone().date()
+    while day <= last_day:
+        if day.toordinal() % days_between == 0:
+            for hour in hours:
+                moment = datetime.combine(day, time(hour)).astimezone()
+                if start <= moment <= end:
+                    ticks.add(moment)
+        day += DAY
+    return sorted(ticks)
+
+
+def _x_tick_labels(ticks: list[datetime], step: timedelta) -> list[str]:
+    if step >= DAY:
+        return [tick.strftime("%b %d") for tick in ticks]
+    labels = []
+    previous_day = None
+    for tick in ticks:
+        label = tick.strftime("%H:%M")
+        if tick.date() != previous_day:
+            label += tick.strftime(" %b %d")
+            previous_day = tick.date()
+        labels.append(label)
+    return labels
+
+
+def _build_chart(
     options: tuple[TrendOption, ...],
     aggregates: dict[str, list[ObservationAggregate]],
     since: datetime,
     until: datetime,
     bucket_seconds: int,
-) -> tuple[TrendSeries, ...]:
+) -> tuple[tuple[TrendSeries, ...], tuple[YTick, ...], tuple[XTick, ...]]:
     all_points = [point for values in aggregates.values() for point in values]
     if not all_points:
-        return tuple(
+        empty_series = tuple(
             TrendSeries(
                 label=option.label,
                 unit=option.unit,
-                color=SERIES_COLORS[index],
+                is_comparison=index == 1,
+                color=COMPARISON_COLOR,
                 points=(),
+                area=(),
                 segments=(),
                 isolated_points=(),
                 sample_count=0,
             )
             for index, option in enumerate(options)
         )
+        return empty_series, (), ()
 
-    minimum = min(point.value for point in all_points)
-    maximum = max(point.value for point in all_points)
-    if minimum == maximum:
-        padding = max(abs(minimum) * 0.05, 1)
-        minimum -= padding
-        maximum += padding
+    raw_minimum = min(point.value for point in all_points)
+    raw_maximum = max(point.value for point in all_points)
+    tick_values, decimals = _y_scale(raw_minimum, raw_maximum)
+    minimum, maximum = tick_values[0], tick_values[-1]
 
     plot_width = CHART_WIDTH - PLOT_LEFT - PLOT_RIGHT
     plot_height = CHART_HEIGHT - PLOT_TOP - PLOT_BOTTOM
     time_span = max((until - since).total_seconds(), 1)
+    baseline = CHART_HEIGHT - PLOT_BOTTOM
+
+    def x(moment: datetime) -> float:
+        return PLOT_LEFT + ((moment - since).total_seconds() / time_span) * plot_width
+
+    def y(value: float) -> float:
+        return PLOT_TOP + ((maximum - value) / (maximum - minimum)) * plot_height
+
     result: list[TrendSeries] = []
     for index, option in enumerate(options):
         points = tuple(aggregates[option.value])
-        coordinates = tuple(
-            (
-                PLOT_LEFT
-                + ((point.observed_at - since).total_seconds() / time_span) * plot_width,
-                PLOT_TOP + ((maximum - point.value) / (maximum - minimum)) * plot_height,
-            )
-            for point in points
-        )
+        coordinates = tuple((x(point.observed_at), y(point.value)) for point in points)
         groups: list[list[tuple[float, float]]] = []
         previous_at: datetime | None = None
         for point, coordinate in zip(points, coordinates):
@@ -435,16 +521,29 @@ def _build_series(
                 groups.append([])
             groups[-1].append(coordinate)
             previous_at = point.observed_at
+
+        is_comparison = index == 1
+        multi_point_groups = [group for group in groups if len(group) > 1]
         result.append(
             TrendSeries(
                 label=option.label,
                 unit=option.unit,
-                color=SERIES_COLORS[index],
+                is_comparison=is_comparison,
+                color=COMPARISON_COLOR,
                 points=points,
+                area=(
+                    ()
+                    if is_comparison
+                    else tuple(
+                        f"{group[0][0]:.1f},{baseline:.1f} "
+                        + " ".join(f"{px:.1f},{py:.1f}" for px, py in group)
+                        + f" {group[-1][0]:.1f},{baseline:.1f}"
+                        for group in multi_point_groups
+                    )
+                ),
                 segments=tuple(
-                    " ".join(f"{x:.1f},{y:.1f}" for x, y in group)
-                    for group in groups
-                    if len(group) > 1
+                    " ".join(f"{px:.1f},{py:.1f}" for px, py in group)
+                    for group in multi_point_groups
                 ),
                 isolated_points=tuple(
                     group[0] for group in groups if len(group) == 1
@@ -452,11 +551,28 @@ def _build_series(
                 sample_count=sum(point.count for point in points),
             )
         )
-    return tuple(result)
+
+    y_ticks = tuple(
+        YTick(label=f"{value:.{decimals}f}", y=round(y(value), 2)) for value in tick_values
+    )
+    step = _x_tick_step(since, until)
+    ticks = _aligned_ticks(since, until, step)
+    labels = _x_tick_labels(ticks, step)
+    hide_alternate = len(ticks) > MAX_X_LABELS_ON_NARROW
+    x_ticks = tuple(
+        XTick(label=label, x=round(x(tick), 2), hidden_on_narrow=hide_alternate and index % 2 == 1)
+        for index, (tick, label) in enumerate(zip(ticks, labels))
+    )
+    return tuple(result), y_ticks, x_ticks
 
 
-def _format_axis(value: float | None) -> str:
-    return f"{value:g}" if value is not None else "—"
+def _chart_description(series: tuple[TrendSeries, ...], range_label: str) -> str:
+    if not series or not any(item.points for item in series):
+        return "No numeric observations were stored in this range."
+    parts = ", ".join(
+        f"{item.label} ({item.unit})" if item.unit else item.label for item in series
+    )
+    return f"{parts} over {range_label.lower()}."
 
 
 def _table_page(
@@ -469,9 +585,20 @@ def _table_page(
                 point.observed_at, [None] * len(series)
             )
             values[series_index] = point.value
+    has_comparison = len(series) == 2
     rows = sorted(
         (
-            TrendTableRow(observed_at=observed_at, values=tuple(values))
+            TrendTableRow(
+                observed_at=observed_at,
+                values=tuple(values),
+                delta=(
+                    values[1] - values[0]
+                    if has_comparison
+                    and values[0] is not None
+                    and values[1] is not None
+                    else None
+                ),
+            )
             for observed_at, values in values_by_time.items()
         ),
         key=lambda row: row.observed_at,

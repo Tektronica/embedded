@@ -207,6 +207,10 @@ class OverviewTests(WebTestCase):
         self.assertIn(b"Page 1 of 2", table.data)
         self.assertIn(b">Next</a>", table.data)
         self.assertIn(b"range=30d", table.data)
+        self.assertIn("Delta (fps)".encode(), table.data)
+        self.assertIn(
+            b'<td class="px-3 py-2 tabular-nums">10</td>', table.data
+        )
 
         second_page = client.get(
             "/",
