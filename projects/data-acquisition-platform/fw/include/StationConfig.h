@@ -17,7 +17,7 @@
 #endif
 
 #ifndef ACQUISITION_INGESTION_BASE_URL
-#define ACQUISITION_INGESTION_BASE_URL "http://acquisition-node.local:8765"
+#define ACQUISITION_INGESTION_BASE_URL ""
 #endif
 
 #ifndef ACQUISITION_AM2302_PIN
