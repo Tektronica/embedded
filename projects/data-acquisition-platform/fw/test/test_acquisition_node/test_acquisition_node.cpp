@@ -182,15 +182,15 @@ void test_identifier_rejects_empty_oversized_whitespace_and_control_values() {
 }
 
 void test_plain_http_base_url_requires_a_host_and_rejects_credentials_and_tls() {
-  TEST_ASSERT_TRUE(isValidPlainHttpBaseUrl("http://weather-station.local:8765"));
+  TEST_ASSERT_TRUE(isValidPlainHttpBaseUrl("http://acquisition-node.local:8765"));
   TEST_ASSERT_TRUE(isValidPlainHttpBaseUrl("http://192.168.1.20"));
   TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl(""));
   TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://"));
-  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("https://weather-station.local"));
-  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://user@weather-station.local"));
-  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://weather station.local"));
-  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://weather-station.local\n"));
-  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://weather-station.local?token=hidden"));
+  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("https://acquisition-node.local"));
+  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://user@acquisition-node.local"));
+  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://acquisition node.local"));
+  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://acquisition-node.local\n"));
+  TEST_ASSERT_FALSE(isValidPlainHttpBaseUrl("http://acquisition-node.local?token=hidden"));
 }
 
 void test_manifest_requires_unique_bounded_instrument_definitions() {
@@ -447,7 +447,7 @@ void test_telemetry_json_rejects_invalid_observation_fields() {
       json));
 }
 
-void test_station_loads_a_valid_profile_without_pairing_again() {
+void test_acquisition_node_loads_a_valid_profile_without_pairing_again() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"});
   FakeStore store;
   store.result = ProfileReadResult::Loaded;
@@ -464,7 +464,7 @@ void test_station_loads_a_valid_profile_without_pairing_again() {
   TEST_ASSERT_EQUAL(1, station.manifest().size());
 }
 
-void test_station_enrolls_and_persists_a_profile_when_none_exists() {
+void test_acquisition_node_enrolls_and_persists_a_profile_when_none_exists() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"});
   FakeStore store;
   FakeApi api;
@@ -485,7 +485,7 @@ void test_station_enrolls_and_persists_a_profile_when_none_exists() {
   TEST_ASSERT_EQUAL(1, api.enrollCount);
 }
 
-void test_station_fails_closed_for_invalid_configuration_and_store_errors() {
+void test_acquisition_node_fails_closed_for_invalid_configuration_and_store_errors() {
   FakeStore store;
   FakeApi api;
   FakeClock clock;
@@ -509,7 +509,7 @@ void test_station_fails_closed_for_invalid_configuration_and_store_errors() {
   TEST_ASSERT_EQUAL(0, api.enrollCount);
 }
 
-void test_station_requires_a_valid_pairing_token_for_a_missing_profile() {
+void test_acquisition_node_requires_a_valid_pairing_token_for_a_missing_profile() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"});
   FakeClock clock;
   FakeUuidGenerator ids;
@@ -525,7 +525,7 @@ void test_station_requires_a_valid_pairing_token_for_a_missing_profile() {
   TEST_ASSERT_EQUAL(0, api.enrollCount);
 }
 
-void test_station_rejects_failed_enrollment_bad_profiles_and_failed_persistence() {
+void test_acquisition_node_rejects_failed_enrollment_bad_profiles_and_failed_persistence() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"});
   FakeClock clock;
   FakeUuidGenerator ids;
@@ -562,7 +562,7 @@ void test_station_rejects_failed_enrollment_bad_profiles_and_failed_persistence(
   TEST_ASSERT_FALSE(storedBad.begin());
 }
 
-void test_station_does_not_collect_before_ready_or_before_clock_sync() {
+void test_acquisition_node_does_not_collect_before_ready_or_before_clock_sync() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"});
   FakeStore store;
   FakeApi api;
@@ -583,7 +583,7 @@ void test_station_does_not_collect_before_ready_or_before_clock_sync() {
   TEST_ASSERT_EQUAL(0, sensor.readCount);
 }
 
-void test_station_skips_failed_or_empty_instrument_reads_without_posting() {
+void test_acquisition_node_skips_failed_or_empty_instrument_reads_without_posting() {
   FakeSensor failed({"temp-humidity", "temperature_humidity"});
   failed.readSucceeds = false;
   FakeSensor empty({"wind", "wind"}, {});
@@ -599,7 +599,7 @@ void test_station_skips_failed_or_empty_instrument_reads_without_posting() {
   TEST_ASSERT_FALSE(station.hasPendingObservations());
 }
 
-void test_station_posts_valid_observations_using_pi_instrument_ids() {
+void test_acquisition_node_posts_valid_observations_using_pi_instrument_ids() {
   FakeSensor temperature({"temp-humidity", "temperature_humidity"});
   FakeSensor wind({"wind", "wind"}, {{"wind-speed", "m/s", 4.2}});
   FakeStore store;
@@ -621,7 +621,7 @@ void test_station_posts_valid_observations_using_pi_instrument_ids() {
   TEST_ASSERT_FALSE(station.hasPendingObservations());
 }
 
-void test_station_retries_the_identical_pending_batch_after_a_failed_post() {
+void test_acquisition_node_retries_the_identical_pending_batch_after_a_failed_post() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"});
   FakeStore store;
   FakeApi api;
@@ -648,7 +648,7 @@ void test_station_retries_the_identical_pending_batch_after_a_failed_post() {
   TEST_ASSERT_FALSE(station.hasPendingObservations());
 }
 
-void test_station_rejects_invalid_observations_and_duplicate_ids() {
+void test_acquisition_node_rejects_invalid_observations_and_duplicate_ids() {
   FakeStore store;
   FakeApi api;
   FakeClock clock;
@@ -693,7 +693,7 @@ void test_station_rejects_invalid_observations_and_duplicate_ids() {
   TEST_ASSERT_FALSE(duplicate.tick());
 }
 
-void test_station_rejects_an_instrument_manifest_changed_after_enrollment() {
+void test_acquisition_node_rejects_an_instrument_manifest_changed_after_enrollment() {
   FakeSensor sensor({"temp-humidity", "temperature_humidity"},
                     {{"air-temperature", "Cel", 20}});
   FakeStore store;
@@ -707,7 +707,7 @@ void test_station_rejects_an_instrument_manifest_changed_after_enrollment() {
   TEST_ASSERT_EQUAL(0, api.sendCount);
 }
 
-void test_station_rejects_more_observations_than_the_request_limit() {
+void test_acquisition_node_rejects_more_observations_than_the_request_limit() {
   std::vector<StreamReading> tooMany(kMaxObservationsPerRequest + 1,
                                {"air-temperature", "Cel", 20});
   FakeSensor sensor({"temp-humidity", "temperature_humidity"}, tooMany);
@@ -743,17 +743,17 @@ int main(int, char**) {
   RUN_TEST(test_telemetry_json_rejects_duplicate_or_invalid_instrument_identifiers);
   RUN_TEST(test_telemetry_json_rejects_too_many_and_duplicate_observation_ids);
   RUN_TEST(test_telemetry_json_rejects_invalid_observation_fields);
-  RUN_TEST(test_station_loads_a_valid_profile_without_pairing_again);
-  RUN_TEST(test_station_enrolls_and_persists_a_profile_when_none_exists);
-  RUN_TEST(test_station_fails_closed_for_invalid_configuration_and_store_errors);
-  RUN_TEST(test_station_requires_a_valid_pairing_token_for_a_missing_profile);
-  RUN_TEST(test_station_rejects_failed_enrollment_bad_profiles_and_failed_persistence);
-  RUN_TEST(test_station_does_not_collect_before_ready_or_before_clock_sync);
-  RUN_TEST(test_station_skips_failed_or_empty_instrument_reads_without_posting);
-  RUN_TEST(test_station_posts_valid_observations_using_pi_instrument_ids);
-  RUN_TEST(test_station_retries_the_identical_pending_batch_after_a_failed_post);
-  RUN_TEST(test_station_rejects_invalid_observations_and_duplicate_ids);
-  RUN_TEST(test_station_rejects_an_instrument_manifest_changed_after_enrollment);
-  RUN_TEST(test_station_rejects_more_observations_than_the_request_limit);
+  RUN_TEST(test_acquisition_node_loads_a_valid_profile_without_pairing_again);
+  RUN_TEST(test_acquisition_node_enrolls_and_persists_a_profile_when_none_exists);
+  RUN_TEST(test_acquisition_node_fails_closed_for_invalid_configuration_and_store_errors);
+  RUN_TEST(test_acquisition_node_requires_a_valid_pairing_token_for_a_missing_profile);
+  RUN_TEST(test_acquisition_node_rejects_failed_enrollment_bad_profiles_and_failed_persistence);
+  RUN_TEST(test_acquisition_node_does_not_collect_before_ready_or_before_clock_sync);
+  RUN_TEST(test_acquisition_node_skips_failed_or_empty_instrument_reads_without_posting);
+  RUN_TEST(test_acquisition_node_posts_valid_observations_using_pi_instrument_ids);
+  RUN_TEST(test_acquisition_node_retries_the_identical_pending_batch_after_a_failed_post);
+  RUN_TEST(test_acquisition_node_rejects_invalid_observations_and_duplicate_ids);
+  RUN_TEST(test_acquisition_node_rejects_an_instrument_manifest_changed_after_enrollment);
+  RUN_TEST(test_acquisition_node_rejects_more_observations_than_the_request_limit);
   return UNITY_END();
 }

@@ -27,7 +27,7 @@ LLVM_PROFILE_FILE="$profile" pio test -e native-coverage
 report="$("$LLVM_COV" report .pio/build/native-coverage/program \
   -instr-profile=.pio/build/native-coverage/coverage.profdata \
   --show-branch-summary \
-  --ignore-filename-regex='test_station|\.pio/')"
+  --ignore-filename-regex='test_acquisition_node|\.pio/')"
 printf '%s\n' "$report"
 
 line_coverage="$(printf '%s\n' "$report" | awk '$1 == "TOTAL" { print $10 }')"

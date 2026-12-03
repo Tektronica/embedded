@@ -29,13 +29,13 @@ std::uint32_t lastWifiAttemptMs = 0;
 bool missingWifiConfigurationReported = false;
 
 bool hasWifiConfiguration() {
-  return WEATHER_WIFI_SSID[0] != '\0' && WEATHER_WIFI_PASSWORD[0] != '\0';
+  return ACQUISITION_WIFI_SSID[0] != '\0' && ACQUISITION_WIFI_PASSWORD[0] != '\0';
 }
 
 void buildNode() {
   const std::string nodeId =
       data_acquisition::formatNodeId(ESP.getEfuseMac());
-  sensor = std::make_unique<data_acquisition::Am2302Source>(WEATHER_AM2302_PIN);
+  sensor = std::make_unique<data_acquisition::Am2302Source>(ACQUISITION_AM2302_PIN);
   std::vector<data_acquisition::InstrumentSource*> instruments{sensor.get()};
   std::vector<data_acquisition::InstrumentDefinition> manifest;
   manifest.push_back(sensor->definition());
@@ -43,7 +43,7 @@ void buildNode() {
   profileStore = std::make_unique<data_acquisition::PreferencesProfileStore>(
       nodeId, manifest);
   remoteApi = std::make_unique<data_acquisition::PiHttpApi>(
-      WEATHER_INGESTION_BASE_URL);
+      ACQUISITION_INGESTION_BASE_URL);
   node = std::make_unique<data_acquisition::AcquisitionNode>(
       nodeId, ACQUISITION_PAIRING_TOKEN, std::move(instruments),
       *profileStore, *remoteApi, utcClock, uuidGenerator);
@@ -60,7 +60,7 @@ void setup() {
 
   buildNode();
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WEATHER_WIFI_SSID, WEATHER_WIFI_PASSWORD);
+  WiFi.begin(ACQUISITION_WIFI_SSID, ACQUISITION_WIFI_PASSWORD);
   lastWifiAttemptMs = millis();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
 }

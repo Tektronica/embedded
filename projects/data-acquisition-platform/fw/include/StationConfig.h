@@ -4,22 +4,22 @@
 #include "data_acquisition_secrets.h"
 #endif
 
-#ifndef WEATHER_WIFI_SSID
-#define WEATHER_WIFI_SSID ""
+#ifndef ACQUISITION_WIFI_SSID
+#define ACQUISITION_WIFI_SSID ""
 #endif
 
-#ifndef WEATHER_WIFI_PASSWORD
-#define WEATHER_WIFI_PASSWORD ""
+#ifndef ACQUISITION_WIFI_PASSWORD
+#define ACQUISITION_WIFI_PASSWORD ""
 #endif
 
 #ifndef ACQUISITION_PAIRING_TOKEN
 #define ACQUISITION_PAIRING_TOKEN ""
 #endif
 
-#ifndef WEATHER_INGESTION_BASE_URL
-#define WEATHER_INGESTION_BASE_URL "http://weather-station.local:8765"
+#ifndef ACQUISITION_INGESTION_BASE_URL
+#define ACQUISITION_INGESTION_BASE_URL "http://acquisition-node.local:8765"
 #endif
 
-#ifndef WEATHER_AM2302_PIN
-#define WEATHER_AM2302_PIN 4
+#ifndef ACQUISITION_AM2302_PIN
+#define ACQUISITION_AM2302_PIN 4
 #endif
