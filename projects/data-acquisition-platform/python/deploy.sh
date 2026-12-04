@@ -258,8 +258,8 @@ main() {
     echo "systemctl not found. deploy.sh runs on the Pi only." >&2
     exit 1
   fi
-  if [ -n "$(git -C "$repo_root" status --porcelain)" ]; then
-    echo "The repository has local changes. Commit or stash them before deploying." >&2
+  if [ -n "$(git -C "$python_dir" status --porcelain)" ]; then
+    echo "The Python deployment tree has local changes. Commit or stash them before deploying." >&2
     exit 1
   fi
   for unit in $UNITS; do
