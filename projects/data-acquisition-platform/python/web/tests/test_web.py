@@ -259,6 +259,52 @@ class OverviewTests(WebTestCase):
         self.assertIn("· Remote · camera-node · °C".encode(), response.data)
         self.assertIn(b">20.0<", response.data)
 
+    def test_temperature_unit_toggle_converts_chart_and_persists_via_cookie(self) -> None:
+        writer = self._writer()
+        writer.register_stream(
+            StreamDefinition(
+                instrument_id="camera-01",
+                stream_key="temperature",
+                value_type="number",
+                unit="K",
+                metadata={
+                    "display_unit": "°C",
+                    "quantity_kind_uri": "http://qudt.org/vocab/quantitykind/Temperature",
+                },
+            )
+        )
+        writer.save_observation(
+            ObservationRecord(
+                instrument_id="camera-01",
+                stream_key="temperature",
+                observed_at=datetime.now(timezone.utc),
+                value=293.15,
+            )
+        )
+        client = self._client()
+        selection = {"series": '["camera-01","temperature"]'}
+
+        celsius = client.get("/", query_string=selection)
+        self.assertIn("· °C".encode(), celsius.data)
+
+        toggle = client.get("/temperature-unit/f", query_string=selection)
+        self.assertEqual(toggle.status_code, 303)
+        self.assertIn("series=", toggle.headers["Location"])
+        self.assertIn(
+            "temperature_unit=f",
+            toggle.headers["Set-Cookie"],
+        )
+
+        fahrenheit = client.get(toggle.headers["Location"])
+        self.assertEqual(fahrenheit.status_code, 200)
+        self.assertIn("· °F".encode(), fahrenheit.data)
+        self.assertIn(b">68<", fahrenheit.data)
+        self.assertNotIn("· °C".encode(), fahrenheit.data)
+
+    def test_temperature_unit_rejects_unknown_code(self) -> None:
+        response = self._client().get("/temperature-unit/kelvin")
+        self.assertEqual(response.status_code, 400)
+
     def test_default_trend_range_preserves_minute_samples(self) -> None:
         writer = self._writer()
         observed_at = datetime.now(timezone.utc).replace(second=0, microsecond=0)
