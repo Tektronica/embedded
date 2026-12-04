@@ -98,15 +98,6 @@ def create_app(
 
     @app.get("/")
     def dashboard() -> Response:
-        mode = request.args.get("mode", "chart")
-        if mode not in {"chart", "table"}:
-            abort(400)
-        try:
-            page = int(request.args.get("page", "1"))
-        except ValueError:
-            abort(400)
-        if page < 1:
-            abort(400)
         view = _overview_assembler().assemble()
         trends = _trend_assembler().assemble(
             request.args.get("series") or None,
@@ -114,8 +105,6 @@ def create_app(
             view.streams,
             tuple(item.record for item in view.instruments),
             view.nodes,
-            mode=mode,
-            page=page,
             range_key=request.args.get("range"),
             custom_start_date=request.args.get("start_date"),
             custom_end_date=request.args.get("end_date"),

@@ -63,6 +63,8 @@ class TrendOption:
     instrument_id: str
     stream_key: str
     label: str
+    node_label: str
+    node_source: str
     unit: str
     canonical_unit: str
     display_scale: float
@@ -96,23 +98,12 @@ class TrendSeries:
 
 
 @dataclass(frozen=True)
-class TrendTableRow:
-    observed_at: datetime
-    values: tuple[float | None, ...]
-    delta: float | None
-
-
-@dataclass(frozen=True)
 class TrendView:
     options: tuple[TrendOption, ...]
     compare_options: tuple[TrendOption, ...]
     selected: str | None
     compared: str | None
     series: tuple[TrendSeries, ...]
-    mode: str
-    table_rows: tuple[TrendTableRow, ...]
-    page: int
-    page_count: int
     range_key: str
     range_label: str
     range_options: tuple[TrendRangeOption, ...]
@@ -140,8 +131,6 @@ class TrendAssembler:
         streams: tuple[StreamDefinition, ...],
         instruments: tuple[InstrumentInfo, ...],
         nodes: tuple[NodeInfo, ...],
-        mode: str = "chart",
-        page: int = 1,
         range_key: str | None = None,
         custom_start_date: str | None = None,
         custom_end_date: str | None = None,
@@ -182,6 +171,12 @@ class TrendAssembler:
                             instruments_by_id,
                             nodes_by_id,
                         ),
+                        node_label=_node_label(
+                            instruments_by_id[stream.instrument_id], nodes_by_id
+                        ),
+                        node_source=nodes_by_id[
+                            instruments_by_id[stream.instrument_id].node_id
+                        ].source,
                         unit=_display_unit(stream.unit, stream.metadata),
                         canonical_unit=stream.unit,
                         display_scale=_numeric_metadata(
@@ -255,7 +250,6 @@ class TrendAssembler:
         series, y_ticks, x_ticks = _build_chart(
             selected_options, aggregates, bucket_seconds
         )
-        table_rows, actual_page, page_count = _table_page(series, page)
         comparison_delta, comparison_at = _latest_delta(series)
         return TrendView(
             options=options,
@@ -263,10 +257,6 @@ class TrendAssembler:
             selected=selected_option.value if selected_option else None,
             compared=compared_option.value if compared_option else None,
             series=series,
-            mode=mode,
-            table_rows=table_rows,
-            page=actual_page,
-            page_count=page_count,
             range_key=range_key,
             range_label=range_option.label,
             range_options=range_options,
@@ -298,12 +288,17 @@ def _option_label(
     nodes: dict[str, NodeInfo],
 ) -> str:
     instrument = instruments[instrument_id]
-    node = nodes.get(instrument.node_id)
     instrument_label = instrument.display_name or instrument_id
-    node_label = (node.display_name if node is not None else None) or instrument.node_id
     stream_label = metadata.get("label")
     label = stream_label if isinstance(stream_label, str) else stream_key
-    return f"{node_label} · {instrument_label} · {label}"
+    return f"{label} · {instrument_label}"
+
+
+def _node_label(instrument: InstrumentInfo, nodes: dict[str, NodeInfo]) -> str:
+    node = nodes.get(instrument.node_id)
+    node_label = (node.display_name if node is not None else None) or instrument.node_id
+    source = node.source if node is not None else instrument.source
+    return f"{source.capitalize()} · {node_label}"
 
 
 def _display_unit(unit: str, metadata: Mapping[str, object]) -> str:
@@ -584,42 +579,6 @@ def _chart_description(series: tuple[TrendSeries, ...], range_label: str) -> str
         f"{item.label} ({item.unit})" if item.unit else item.label for item in series
     )
     return f"{parts} over {range_label.lower()}."
-
-
-def _table_page(
-    series: tuple[TrendSeries, ...], page: int
-) -> tuple[tuple[TrendTableRow, ...], int, int]:
-    values_by_time: dict[datetime, list[float | None]] = {}
-    for series_index, item in enumerate(series):
-        for point in item.points:
-            values = values_by_time.setdefault(
-                point.observed_at, [None] * len(series)
-            )
-            values[series_index] = point.value
-    has_comparison = len(series) == 2
-    rows = sorted(
-        (
-            TrendTableRow(
-                observed_at=observed_at,
-                values=tuple(values),
-                delta=(
-                    values[1] - values[0]
-                    if has_comparison
-                    and values[0] is not None
-                    and values[1] is not None
-                    else None
-                ),
-            )
-            for observed_at, values in values_by_time.items()
-        ),
-        key=lambda row: row.observed_at,
-        reverse=True,
-    )
-    page_size = 25
-    page_count = max(math.ceil(len(rows) / page_size), 1)
-    actual_page = min(page, page_count)
-    start = (actual_page - 1) * page_size
-    return tuple(rows[start : start + page_size]), actual_page, page_count
 
 
 def _latest_delta(
