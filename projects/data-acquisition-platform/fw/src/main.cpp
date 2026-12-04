@@ -60,6 +60,7 @@ void setup() {
 
   buildNode();
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(ACQUISITION_WIFI_SSID, ACQUISITION_WIFI_PASSWORD);
   lastWifiAttemptMs = millis();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
