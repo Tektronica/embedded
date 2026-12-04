@@ -24,10 +24,10 @@ bool containsControlCharacter(const std::string& value) {
 }
 
 bool allDigits(const std::string& value, std::size_t start, std::size_t count) {
-  for (std::size_t index = start; index < start + count; ++index) {
-    if (value[index] < '0' || value[index] > '9') return false;
-  }
-  return true;
+  return std::all_of(value.begin() + start, value.begin() + start + count,
+                     [](char character) {
+                       return character >= '0' && character <= '9';
+                     });
 }
 
 int parseDigits(const std::string& value, std::size_t start, std::size_t count) {
@@ -76,14 +76,13 @@ bool isValidManifest(const std::vector<InstrumentDefinition>& manifest) {
   if (manifest.empty() || manifest.size() > kMaxInstrumentsPerNode) return false;
 
   std::set<std::string> keys;
-  for (const InstrumentDefinition& instrument : manifest) {
-    if (!isValidIdentifier(instrument.instrumentKey) ||
-        !isValidIdentifier(instrument.instrumentType, 64) ||
-        !keys.insert(instrument.instrumentKey).second) {
-      return false;
-    }
-  }
-  return true;
+  return std::all_of(
+      manifest.begin(), manifest.end(),
+      [&keys](const InstrumentDefinition& instrument) {
+        return isValidIdentifier(instrument.instrumentKey) &&
+               isValidIdentifier(instrument.instrumentType, 64) &&
+               keys.insert(instrument.instrumentKey).second;
+      });
 }
 
 bool isValidNodeProfile(const NodeProfile& profile, const std::string& nodeId,

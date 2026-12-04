@@ -1,5 +1,6 @@
 #include "AcquisitionNode.h"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <utility>
@@ -92,10 +93,10 @@ bool AcquisitionNode::isConfigurationValid() const {
       instruments_.size() > kMaxInstrumentsPerNode || !isValidManifest(manifest_)) {
     return false;
   }
-  for (const InstrumentSource* instrument : instruments_) {
-    if (instrument == nullptr) return false;
-  }
-  return true;
+  return std::none_of(instruments_.begin(), instruments_.end(),
+                      [](const InstrumentSource* instrument) {
+                        return instrument == nullptr;
+                      });
 }
 
 bool AcquisitionNode::collectObservations() {
@@ -134,10 +135,12 @@ bool AcquisitionNode::collectObservations() {
 
 const InstrumentBinding* AcquisitionNode::bindingFor(
     const std::string& instrumentKey) const {
-  for (const InstrumentBinding& binding : profile_.instruments) {
-    if (binding.instrumentKey == instrumentKey) return &binding;
-  }
-  return nullptr;
+  const auto binding = std::find_if(
+      profile_.instruments.begin(), profile_.instruments.end(),
+      [&instrumentKey](const InstrumentBinding& candidate) {
+        return candidate.instrumentKey == instrumentKey;
+      });
+  return binding == profile_.instruments.end() ? nullptr : &*binding;
 }
 
 }  // namespace data_acquisition
