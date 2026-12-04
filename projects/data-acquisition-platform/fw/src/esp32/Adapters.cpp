@@ -1,6 +1,7 @@
 #include "Adapters.h"
 
 #include <HTTPClient.h>
+#include <nvs.h>
 #include <WiFi.h>
 #include <esp_system.h>
 
@@ -14,8 +15,9 @@
 namespace data_acquisition {
 namespace {
 
-constexpr char kPreferencesNamespace[] = "data-acquisition";
+constexpr char kPreferencesNamespace[] = "data-acq";
 constexpr char kProfileKey[] = "node-profile";
+static_assert(sizeof(kPreferencesNamespace) <= NVS_NS_NAME_MAX_SIZE);
 
 }  // namespace
 
