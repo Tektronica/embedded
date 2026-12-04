@@ -1,7 +1,16 @@
 <section class="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
-  <div>
-    <h2 class="text-lg font-semibold">Trends</h2>
-    <p class="mt-1 text-sm text-muted-foreground">{{ trends.range_label }} of numeric observations, aggregated into time buckets.</p>
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="text-lg font-semibold">Trends</h2>
+      <p class="mt-1 text-sm text-muted-foreground">{{ trends.range_label }} of numeric observations, aggregated into time buckets.</p>
+    </div>
+    <div class="flex rounded-md border border-border p-1" aria-label="Temperature unit">
+      {% for system in unit_systems.values() %}
+        <a class="rounded px-3 py-1.5 text-sm font-medium {{ 'bg-muted text-foreground' if system.key == temperature_unit.key else 'text-muted-foreground hover:text-foreground' }}"
+           href="{{ url_for('set_temperature_unit', code=system.code, **request.args) }}"
+           {% if system.key == temperature_unit.key %}aria-current="true"{% endif %}>{{ system.temperature_symbol }}</a>
+      {% endfor %}
+    </div>
   </div>
 
   {% if trends.options %}

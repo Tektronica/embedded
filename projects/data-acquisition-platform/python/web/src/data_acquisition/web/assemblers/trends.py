@@ -11,6 +11,7 @@ from data_acquisition.shared.records import (
     ObservationAggregate,
     StreamDefinition,
 )
+from data_acquisition.shared.units import CELSIUS, TEMPERATURE_QUANTITY_KIND, UnitSystem
 
 MAX_TREND_DAYS = 30
 MAX_TREND_BUCKETS = 1440
@@ -136,6 +137,7 @@ class TrendAssembler:
         custom_end_date: str | None = None,
         retention_days: int = 30,
         now: datetime | None = None,
+        units: UnitSystem = CELSIUS,
     ) -> TrendView:
         current_time = now or datetime.now(timezone.utc)
         range_options = _range_options(retention_days)
@@ -157,6 +159,11 @@ class TrendAssembler:
         )
         instruments_by_id = {item.instrument_id: item for item in instruments}
         nodes_by_id = {item.node_id: item for item in nodes}
+        numeric_streams = tuple(stream for stream in streams if stream.value_type == "number")
+        streams_by_option = {
+            _option_value(stream.instrument_id, stream.stream_key): stream
+            for stream in numeric_streams
+        }
         options = tuple(
             sorted(
                 (
@@ -177,7 +184,7 @@ class TrendAssembler:
                         node_source=nodes_by_id[
                             instruments_by_id[stream.instrument_id].node_id
                         ].source,
-                        unit=_display_unit(stream.unit, stream.metadata),
+                        unit=_display_unit(stream, units),
                         canonical_unit=stream.unit,
                         display_scale=_numeric_metadata(
                             stream.metadata, "display_scale", 1
@@ -186,8 +193,7 @@ class TrendAssembler:
                             stream.metadata, "display_offset", 0
                         ),
                     )
-                    for stream in streams
-                    if stream.value_type == "number"
+                    for stream in numeric_streams
                 ),
                 key=lambda option: option.label.casefold(),
             )
@@ -239,8 +245,9 @@ class TrendAssembler:
             option.value: [
                 point.model_copy(
                     update={
-                        "value": point.value * option.display_scale
-                        + option.display_offset
+                        "value": units.value(
+                            streams_by_option[option.value], point.value
+                        )
                     }
                 )
                 for point in aggregates[option.value]
@@ -301,9 +308,8 @@ def _node_label(instrument: InstrumentInfo, nodes: dict[str, NodeInfo]) -> str:
     return f"{source.capitalize()} · {node_label}"
 
 
-def _display_unit(unit: str, metadata: Mapping[str, object]) -> str:
-    display_unit = metadata.get("display_unit")
-    return display_unit if isinstance(display_unit, str) else unit
+def _display_unit(stream: StreamDefinition, units: UnitSystem) -> str:
+    return units.unit(stream)
 
 
 def _numeric_metadata(

@@ -29,12 +29,16 @@ from data_acquisition.shared.settings import (
     load_env,
     read_retention_days,
     read_stale_after_minutes,
+    read_unit_system,
 )
+from data_acquisition.shared.units import UNIT_SYSTEMS, unit_system_for_code
 from data_acquisition.web.assemblers.health import InstrumentHealthAssembler
 from data_acquisition.web.assemblers.overview import OverviewAssembler
 from data_acquisition.web.assemblers.trends import TrendAssembler
 from data_acquisition.web.errors import register_error_handlers
 from data_acquisition.web.systemd_status import SystemdStatusProvider, SystemdStatusReader
+
+TEMPERATURE_UNIT_COOKIE = "temperature_unit"
 
 
 def create_app(
@@ -52,6 +56,7 @@ def create_app(
         DATABASE_PATH=database_path(config_path),
         STALE_AFTER=timedelta(minutes=read_stale_after_minutes(document)),
         RETENTION_DAYS=read_retention_days(document),
+        DEFAULT_TEMPERATURE_UNIT=read_unit_system(document),
         WEB_ADMIN_USERNAME=os.getenv("WEB_ADMIN_USERNAME"),
         WEB_ADMIN_PASSWORD=os.getenv("WEB_ADMIN_PASSWORD"),
         SECRET_KEY=os.getenv("WEB_SESSION_SECRET"),
@@ -99,6 +104,10 @@ def create_app(
     @app.get("/")
     def dashboard() -> Response:
         view = _overview_assembler().assemble()
+        temperature_unit = (
+            unit_system_for_code(request.cookies.get(TEMPERATURE_UNIT_COOKIE))
+            or app.config["DEFAULT_TEMPERATURE_UNIT"]
+        )
         trends = _trend_assembler().assemble(
             request.args.get("series") or None,
             request.args.get("compare") or None,
@@ -109,6 +118,7 @@ def create_app(
             custom_start_date=request.args.get("start_date"),
             custom_end_date=request.args.get("end_date"),
             retention_days=app.config["RETENTION_DAYS"],
+            units=temperature_unit,
         )
         authenticated = bool(session.get("operator_authenticated"))
         return make_response(
@@ -119,8 +129,23 @@ def create_app(
                 editing_enabled=app.config["METADATA_EDITING_ENABLED"],
                 authenticated=authenticated,
                 csrf_token=_csrf_token() if authenticated else None,
+                temperature_unit=temperature_unit,
+                unit_systems=UNIT_SYSTEMS,
             )
         )
+
+    @app.get("/temperature-unit/<code>")
+    def set_temperature_unit(code: str) -> Response | WerkzeugResponse:
+        if unit_system_for_code(code) is None:
+            abort(400)
+        response = redirect(_dashboard_url_with_args(), code=303)
+        response.set_cookie(
+            TEMPERATURE_UNIT_COOKIE,
+            code,
+            max_age=int(timedelta(days=365).total_seconds()),
+            samesite="Lax",
+        )
+        return response
 
     @app.get("/login")
     def login() -> Response | WerkzeugResponse:
@@ -196,6 +221,12 @@ def create_app(
         )
 
     return app
+
+
+def _dashboard_url_with_args() -> str:
+    query = request.query_string.decode("utf-8")
+    base = url_for("dashboard")
+    return f"{base}?{query}" if query else base
 
 
 def _require_editing_enabled() -> None:
