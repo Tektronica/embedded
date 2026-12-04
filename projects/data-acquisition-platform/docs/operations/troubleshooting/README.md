@@ -30,6 +30,14 @@ sudo systemctl status data-acquisition.service
 sudo journalctl -u data-acquisition.service -b --no-pager
 ```
 
+### Enrollment fails before any HTTP request
+
+ESP32 NVS namespaces allow at most 15 characters. `"data-acquisition"` is 16, so `Preferences::begin()` fails and the node cannot load or save its profile; enrollment and telemetry never start. Use `"data-acq"` and enforce the limit with a compile-time assertion. After flashing that fix, enrollment returned HTTP 201 and telemetry returned HTTP 202. This failure is in local storage, not ARP or hostname resolution.
+
+### Pi Ethernet works, Wi-Fi does not
+
+The Pi has a different address on each interface. In the verified setup, `tek-hub.local` resolved to the Pi's Wi-Fi address (`192.168.1.215`); Ethernet used `192.168.1.211`. The ESP32 connects to the endpoint compiled into its firmware. A hostname resolving on another computer does not prove that the ESP32 can resolve it. Test the Pi's Wi-Fi address directly: if that works but `.local` does not, fix mDNS/name resolution; if neither works, check Wi-Fi association, peer isolation, routing, and that the Pi listener is reachable on port `8765`. The NVS fix does not fix network reachability.
+
 The ESP32 must send timezone-aware timestamps and SenML-style name/unit/value records supported by each registered instrument type. Verify that every Pi-assigned instrument ID belongs to the authenticated node. See [Remote ESP32 nodes](../../hardware-configuration/remote-sensors/README.md) for the request format and response codes.
 
 ## Web shows no data or returns 503
