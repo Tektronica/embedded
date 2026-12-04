@@ -1,5 +1,7 @@
 #include "Adapters.h"
 
+#include <Arduino.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <nvs.h>
 #include <WiFi.h>
@@ -17,6 +19,8 @@ namespace {
 
 constexpr char kPreferencesNamespace[] = "data-acq";
 constexpr char kProfileKey[] = "node-profile";
+constexpr char kHttpScheme[] = "http://";
+constexpr char kLocalDomain[] = ".local";
 static_assert(sizeof(kPreferencesNamespace) <= NVS_NS_NAME_MAX_SIZE);
 
 }  // namespace
@@ -73,7 +77,9 @@ bool PreferencesProfileStore::save(const NodeProfile& profile) {
   return written > 0;
 }
 
-PiHttpApi::PiHttpApi(std::string baseUrl) : baseUrl_(std::move(baseUrl)) {
+PiHttpApi::PiHttpApi(std::string baseUrl, std::string mdnsHostname)
+    : baseUrl_(std::move(baseUrl)),
+      mdnsHostname_(std::move(mdnsHostname)) {
   while (!baseUrl_.empty() && baseUrl_.back() == '/') baseUrl_.pop_back();
 }
 
@@ -103,9 +109,38 @@ int PiHttpApi::post(const std::string& path, const std::string& bearerToken,
     return -1;
   }
 
+  std::string requestEndpoint = endpoint(path);
+  const std::size_t authorityStart = sizeof(kHttpScheme) - 1;
+  const std::size_t hostEnd = requestEndpoint.find_first_of(":/", authorityStart);
+  const std::string host =
+      requestEndpoint.substr(authorityStart, hostEnd - authorityStart);
+  const std::size_t localDomainLength = sizeof(kLocalDomain) - 1;
+  if (host.size() > localDomainLength &&
+      host.compare(host.size() - localDomainLength, localDomainLength,
+                   kLocalDomain) == 0) {
+    if (!mdnsStarted_) {
+      if (!MDNS.begin(mdnsHostname_.c_str())) {
+        Serial.printf("Could not start mDNS for %s.\n", mdnsHostname_.c_str());
+        return -1;
+      }
+      mdnsStarted_ = true;
+    }
+
+    const std::string localName =
+        host.substr(0, host.size() - localDomainLength);
+    const IPAddress address = MDNS.queryHost(localName.c_str());
+    if (address == IPAddress()) {
+      Serial.printf("Could not resolve ingestion host %s using mDNS.\n",
+                    host.c_str());
+      return -1;
+    }
+    const String addressText = address.toString();
+    requestEndpoint.replace(authorityStart, host.size(), addressText.c_str());
+  }
+
   WiFiClient client;
   HTTPClient http;
-  if (!http.begin(client, endpoint(path).c_str())) return -1;
+  if (!http.begin(client, requestEndpoint.c_str())) return -1;
   http.setTimeout(10000);
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Authorization", (String("Bearer ") + bearerToken.c_str()));

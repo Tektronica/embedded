@@ -43,7 +43,7 @@ void buildNode() {
   profileStore = std::make_unique<data_acquisition::PreferencesProfileStore>(
       nodeId, manifest);
   remoteApi = std::make_unique<data_acquisition::PiHttpApi>(
-      ACQUISITION_INGESTION_BASE_URL);
+      ACQUISITION_INGESTION_BASE_URL, nodeId);
   node = std::make_unique<data_acquisition::AcquisitionNode>(
       nodeId, ACQUISITION_PAIRING_TOKEN, std::move(instruments),
       *profileStore, *remoteApi, utcClock, uuidGenerator);

@@ -34,7 +34,7 @@ class PreferencesProfileStore final : public ProfileStore {
 
 class PiHttpApi final : public RemoteApi {
  public:
-  explicit PiHttpApi(std::string baseUrl);
+  PiHttpApi(std::string baseUrl, std::string mdnsHostname);
   bool enroll(const std::string& nodeId, const std::string& pairingToken,
               const std::vector<InstrumentDefinition>& manifest,
               NodeProfile& profile) override;
@@ -47,6 +47,8 @@ class PiHttpApi final : public RemoteApi {
   std::string endpoint(const std::string& path) const;
 
   std::string baseUrl_;
+  std::string mdnsHostname_;
+  bool mdnsStarted_ = false;
 };
 
 class Esp32UtcClock final : public UtcClock {
