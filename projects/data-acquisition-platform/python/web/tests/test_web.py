@@ -163,7 +163,7 @@ class OverviewTests(WebTestCase):
         self.assertNotIn(b"Reporting", response.data)
         self.assertEqual(client.get("/streams").status_code, 404)
 
-    def test_trends_compare_matching_units_and_switch_to_paginated_table(self) -> None:
+    def test_trends_compare_matching_units(self) -> None:
         writer = self._writer()
         writer.register_node("second-node", "remote")
         writer.register_instrument("camera-02", "second-node", "camera")
@@ -199,30 +199,6 @@ class OverviewTests(WebTestCase):
         self.assertEqual(chart.status_code, 200)
         self.assertIn(b"Latest aligned delta (compare", chart.data)
         self.assertIn(b": 10 fps", chart.data)
-
-        table = client.get(
-            "/", query_string={**selection, "mode": "table", "range": "30d"}
-        )
-        self.assertEqual(table.status_code, 200)
-        self.assertIn(b"Page 1 of 3", table.data)
-        self.assertIn(b">Next</a>", table.data)
-        self.assertIn(b"range=30d", table.data)
-        self.assertIn("Delta (fps)".encode(), table.data)
-        self.assertIn(
-            b'<td class="px-3 py-2 tabular-nums">10</td>', table.data
-        )
-
-        second_page = client.get(
-            "/",
-            query_string={
-                **selection,
-                "mode": "table",
-                "page": "2",
-                "range": "30d",
-            },
-        )
-        self.assertEqual(second_page.status_code, 200)
-        self.assertIn(b"Page 2 of 3", second_page.data)
 
     def test_trend_comparison_rejects_a_different_unit(self) -> None:
         writer = self._writer()
@@ -274,14 +250,14 @@ class OverviewTests(WebTestCase):
         response = self._client().get(
             "/",
             query_string={
-                "mode": "table",
                 "series": '["camera-01","temperature"]',
             },
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("temperature (°C)".encode(), response.data)
-        self.assertIn(b">20<", response.data)
+        self.assertIn("temperature · Entry camera".encode(), response.data)
+        self.assertIn("· Remote · camera-node · °C".encode(), response.data)
+        self.assertIn(b">20.0<", response.data)
 
     def test_default_trend_range_preserves_minute_samples(self) -> None:
         writer = self._writer()
@@ -301,15 +277,13 @@ class OverviewTests(WebTestCase):
         response = self._client().get(
             "/",
             query_string={
-                "mode": "table",
                 "series": '["camera-01","frame-rate"]',
             },
         )
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'value="24h" selected', response.data)
-        self.assertIn(b'class="px-3 py-2 tabular-nums">1</td>', response.data)
-        self.assertIn(b'class="px-3 py-2 tabular-nums">2</td>', response.data)
+        self.assertIn(b"2 readings in 2 buckets", response.data)
 
     def test_chart_x_axis_fits_one_selected_series(self) -> None:
         writer = self._writer()
@@ -417,11 +391,11 @@ class OverviewTests(WebTestCase):
         selection = {"series": '["camera-01","frame-rate"]'}
 
         recent = client.get(
-            "/", query_string={**selection, "range": "24h", "mode": "table"}
+            "/", query_string={**selection, "range": "24h"}
         )
         self.assertEqual(recent.status_code, 200)
-        self.assertIn(b">999<", recent.data)
-        self.assertNotIn(b">111<", recent.data)
+        self.assertIn(b">1000</span>", recent.data)
+        self.assertNotIn(b">112</span>", recent.data)
 
         custom = client.get(
             "/",
@@ -430,14 +404,15 @@ class OverviewTests(WebTestCase):
                 "range": "custom",
                 "start_date": custom_day.isoformat(),
                 "end_date": custom_day.isoformat(),
-                "mode": "table",
             },
         )
         self.assertEqual(custom.status_code, 200)
-        self.assertIn(b">111<", custom.data)
-        self.assertNotIn(b">999<", custom.data)
-        self.assertIn(b"range=custom", custom.data)
-        self.assertIn(f"start_date={custom_day.isoformat()}".encode(), custom.data)
+        self.assertIn(b">112</span>", custom.data)
+        self.assertNotIn(b">1000</span>", custom.data)
+        self.assertIn(b'value="custom" selected', custom.data)
+        self.assertIn(
+            f'value="{custom_day.isoformat()}"'.encode(), custom.data
+        )
 
     def test_trend_range_is_limited_by_configured_retention(self) -> None:
         self._write_config(
