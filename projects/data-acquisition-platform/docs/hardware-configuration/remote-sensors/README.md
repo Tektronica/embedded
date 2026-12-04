@@ -116,3 +116,5 @@ Limits are 16 instruments, 32 observations, and 16 KiB per request.
 Provision Wi-Fi credentials during device setup. The current firmware reads them from the ignored local `fw/include/data_acquisition_secrets.h` header and embeds them in the image; it does not yet provision Wi-Fi credentials into NVS. Keep the header and flashed firmware private, and use a stable Pi hostname or DHCP reservation. Node credentials and Pi-assigned instrument IDs are stored in NVS.
 
 The listener defaults to `0.0.0.0:8765`; set `ingestion.host` and `ingestion.port` in `config.json` if needed. Do not forward the port from the public internet. The listener uses plain HTTP, so bearer credentials are exposed on the network; use a trusted WPA-protected LAN or add TLS before using an untrusted network.
+
+Firmware disables Wi-Fi modem sleep (`WiFi.setSleep(false)`) so the node stays reachable for inbound ARP and ICMP without the AP buffering frames until the next DTIM beacon; see [troubleshooting](../../operations/troubleshooting/README.md#pi-reaches-the-esp32-over-ethernet-but-not-wi-fi) for the failure mode this avoids.

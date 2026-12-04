@@ -40,6 +40,10 @@ The Pi has a different address on each interface. In the verified setup, `tek-hu
 
 The ESP32 must send timezone-aware timestamps and SenML-style name/unit/value records supported by each registered instrument type. Verify that every Pi-assigned instrument ID belongs to the authenticated node. See [Remote ESP32 nodes](../../hardware-configuration/remote-sensors/README.md) for the request format and response codes.
 
+### Pi reaches the ESP32 over Ethernet but not Wi-Fi
+
+When both devices are on the same AP's Wi-Fi, this is ESP32 modem sleep, not routing or isolation. The AP must buffer unicast frames (including ARP and ICMP) for a sleeping station and deliver them on its next DTIM beacon, which can exceed a peer's ping timeout. Traffic that reaches the ESP32 via the Pi's Ethernet interface skips this delay entirely, which is why only the Wi-Fi path fails. Firmware calls `WiFi.setSleep(false)` after `WiFi.mode(WIFI_STA)` to disable modem sleep; confirm the running firmware includes it. Ruled out before landing on this: AP client isolation, Pi firewall rules, `rp_filter`, and AP hairpin forwarding (Pi-to-Pi Wi-Fi traffic through the same AP worked).
+
 ## Web shows no data or returns 503
 
 Check that acquisition initialized the database, then verify all services use the same `storage.database_path` in `config.json` and the same `WorkingDirectory`:
