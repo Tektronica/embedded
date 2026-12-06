@@ -10,6 +10,7 @@ from data_acquisition.shared.records import (
     NodeInfo,
     StreamDefinition,
 )
+from data_acquisition.shared.units import CELSIUS, UnitSystem
 from data_acquisition.web.assemblers.status import (
     OperationalStatus,
     operational_status,
@@ -26,12 +27,21 @@ class OverviewNode:
 
 
 @dataclass(frozen=True)
+class OverviewReading:
+    label: str
+    display_value: str | None
+    unit: str
+    observed_at: datetime | None
+
+
+@dataclass(frozen=True)
 class OverviewInstrument:
     record: InstrumentInfo
     label: str
     node_label: str
     status: OperationalStatus
     status_class: str
+    latest_readings: tuple[OverviewReading, ...]
 
 
 @dataclass(frozen=True)
@@ -67,11 +77,16 @@ class OverviewAssembler:
         self._reader = reader
         self._stale_after = stale_after
 
-    def assemble(self, now: datetime | None = None) -> OverviewView:
+    def assemble(
+        self, now: datetime | None = None, units: UnitSystem = CELSIUS
+    ) -> OverviewView:
         current_time = now or datetime.now(timezone.utc)
         nodes = self._reader.nodes()
         instruments = self._reader.instruments()
         streams = self._reader.streams()
+        streams_by_instrument: dict[str, list[StreamDefinition]] = {}
+        for stream in streams:
+            streams_by_instrument.setdefault(stream.instrument_id, []).append(stream)
         node_labels = {
             node.node_id: node.display_name or node.node_id for node in nodes
         }
@@ -98,6 +113,12 @@ class OverviewAssembler:
                     node_label=node_labels.get(instrument.node_id, instrument.node_id),
                     status=status,
                     status_class=status_badge_class(status),
+                    latest_readings=_latest_readings(
+                        self._reader,
+                        instrument,
+                        streams_by_instrument.get(instrument.instrument_id, []),
+                        units,
+                    ),
                 )
             )
         events = tuple(
@@ -167,3 +188,44 @@ def _overview_node(
 def _format_json(value: object) -> str:
     rendered = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return rendered if len(rendered) <= 160 else f"{rendered[:157]}..."
+
+
+def _latest_readings(
+    reader: RecordReader,
+    instrument: InstrumentInfo,
+    streams: list[StreamDefinition],
+    units: UnitSystem,
+) -> tuple[OverviewReading, ...]:
+    readings: list[OverviewReading] = []
+    for stream in streams:
+        observations = reader.observations(
+            instrument.instrument_id, stream.stream_key, limit=1
+        )
+        observation = observations[-1] if observations else None
+        display_value: str | None = None
+        unit = ""
+        if observation is not None:
+            value = observation.value
+            if (
+                stream.value_type == "number"
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            ):
+                display_value = f"{units.value(stream, float(value)):.1f}"
+                unit = units.unit(stream)
+            elif isinstance(value, str):
+                display_value = value
+            elif isinstance(value, bool):
+                display_value = str(value).lower()
+            else:
+                display_value = _format_json(value)
+        label = stream.metadata.get("label")
+        readings.append(
+            OverviewReading(
+                label=label if isinstance(label, str) else stream.stream_key,
+                display_value=display_value,
+                unit=unit,
+                observed_at=observation.observed_at if observation is not None else None,
+            )
+        )
+    return tuple(readings)

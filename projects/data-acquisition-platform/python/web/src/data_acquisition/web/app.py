@@ -103,11 +103,11 @@ def create_app(
 
     @app.get("/")
     def dashboard() -> Response:
-        view = _overview_assembler().assemble()
         temperature_unit = (
             unit_system_for_code(request.cookies.get(TEMPERATURE_UNIT_COOKIE))
             or app.config["DEFAULT_TEMPERATURE_UNIT"]
         )
+        view = _overview_assembler().assemble(units=temperature_unit)
         trends = _trend_assembler().assemble(
             request.args.get("series") or None,
             request.args.get("compare") or None,

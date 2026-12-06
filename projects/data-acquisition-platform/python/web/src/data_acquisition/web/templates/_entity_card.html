@@ -1,10 +1,25 @@
-{% macro entity_card(title, identifier, status, status_class, summary) -%}
+{% macro entity_card(title, identifier, status, status_class, summary, latest_readings=()) -%}
   <details class="rounded-md border border-border bg-card">
     <summary class="flex cursor-pointer items-center justify-between gap-3 p-3">
       <span class="min-w-0">
         <span class="block break-words text-sm font-medium">{{ title }}</span>
         {% if identifier %}<span class="block break-all text-xs text-muted-foreground">{{ identifier }}</span>{% endif %}
         <span class="mt-1 block text-xs text-muted-foreground">{{ summary }}</span>
+        {% if latest_readings %}
+          <span class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+            {% for reading in latest_readings %}
+              <span class="text-xs tabular-nums">
+                <span class="text-muted-foreground">{{ reading.label }}</span>
+                {% if reading.display_value is not none %}
+                  <span class="ml-1 font-semibold">{{ reading.display_value }}{% if reading.unit %} {{ reading.unit }}{% endif %}</span>
+                  {% if reading.observed_at %}<span class="ml-1 text-muted-foreground">· {{ reading.observed_at.astimezone().strftime('%b %d, %H:%M %Z') }}</span>{% endif %}
+                {% else %}
+                  <span class="ml-1 text-muted-foreground">· No reading yet</span>
+                {% endif %}
+              </span>
+            {% endfor %}
+          </span>
+        {% endif %}
       </span>
       <span class="shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium {{ status_class }}">{{ status }}</span>
     </summary>

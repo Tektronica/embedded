@@ -51,7 +51,8 @@
             item.record.instrument_id,
             item.status,
             item.status_class,
-            item.record.instrument_type ~ ' · ' ~ item.node_label
+            item.record.instrument_type ~ ' · ' ~ item.node_label,
+            item.latest_readings
           ) %}
             <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
               <div>

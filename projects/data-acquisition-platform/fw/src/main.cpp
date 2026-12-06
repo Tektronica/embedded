@@ -32,6 +32,24 @@ bool hasWifiConfiguration() {
   return ACQUISITION_WIFI_SSID[0] != '\0' && ACQUISITION_WIFI_PASSWORD[0] != '\0';
 }
 
+void logWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  switch (event) {
+    case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+      Serial.println("Wi-Fi connected to access point.");
+      break;
+    case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+      Serial.printf("Wi-Fi acquired IP address: %s\n",
+                    WiFi.localIP().toString().c_str());
+      break;
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      Serial.printf("Wi-Fi disconnected; reason=%u\n",
+                    static_cast<unsigned>(info.wifi_sta_disconnected.reason));
+      break;
+    default:
+      break;
+  }
+}
+
 void buildNode() {
   const std::string nodeId =
       data_acquisition::formatNodeId(ESP.getEfuseMac());
@@ -61,6 +79,8 @@ void setup() {
   buildNode();
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  WiFi.onEvent(logWifiEvent);
+  Serial.println("Connecting to Wi-Fi.");
   WiFi.begin(ACQUISITION_WIFI_SSID, ACQUISITION_WIFI_PASSWORD);
   lastWifiAttemptMs = millis();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");

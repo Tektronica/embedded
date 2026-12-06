@@ -102,6 +102,64 @@ class WebTestCase(unittest.TestCase):
 
 
 class OverviewTests(WebTestCase):
+    def test_instrument_cards_show_latest_reading_for_each_stream(self) -> None:
+        writer = self._writer()
+        writer.register_stream(
+            StreamDefinition(
+                instrument_id="camera-01",
+                stream_key="temperature",
+                value_type="number",
+                unit="K",
+                metadata={
+                    "label": "Air temperature",
+                    "display_unit": "°C",
+                    "display_offset": -273.15,
+                    "quantity_kind_uri": "http://qudt.org/vocab/quantitykind/Temperature",
+                },
+            )
+        )
+        now = datetime.now(timezone.utc)
+        writer.save_observations(
+            [
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="frame-rate",
+                    observed_at=now - timedelta(minutes=1),
+                    value=24,
+                ),
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="frame-rate",
+                    observed_at=now,
+                    value=30,
+                ),
+                ObservationRecord(
+                    instrument_id="camera-01",
+                    stream_key="temperature",
+                    observed_at=now,
+                    value=293.15,
+                ),
+            ]
+        )
+
+        response = self._client().get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Frame rate", response.data)
+        self.assertIn(b"30.0 fps", response.data)
+        self.assertNotIn(b"24.0 fps", response.data)
+        self.assertIn(b"Air temperature", response.data)
+        self.assertIn("20.0 °C".encode(), response.data)
+
+    def test_instrument_card_marks_streams_without_readings(self) -> None:
+        self._writer()
+
+        response = self._client().get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"frame-rate", response.data)
+        self.assertIn(b"No reading yet", response.data)
+
     def test_overview_renders_generic_nodes_instruments_streams_and_records(self) -> None:
         writer = self._writer()
         observed_at = datetime.now(timezone.utc)
@@ -269,6 +327,8 @@ class OverviewTests(WebTestCase):
                 unit="K",
                 metadata={
                     "display_unit": "°C",
+                    "display_scale": 1,
+                    "display_offset": -273.15,
                     "quantity_kind_uri": "http://qudt.org/vocab/quantitykind/Temperature",
                 },
             )
@@ -286,6 +346,7 @@ class OverviewTests(WebTestCase):
 
         celsius = client.get("/", query_string=selection)
         self.assertIn("· °C".encode(), celsius.data)
+        self.assertIn("20.0 °C".encode(), celsius.data)
 
         toggle = client.get("/temperature-unit/f", query_string=selection)
         self.assertEqual(toggle.status_code, 303)
@@ -298,6 +359,8 @@ class OverviewTests(WebTestCase):
         fahrenheit = client.get(toggle.headers["Location"])
         self.assertEqual(fahrenheit.status_code, 200)
         self.assertIn("· °F".encode(), fahrenheit.data)
+        self.assertIn("68.0 °F".encode(), fahrenheit.data)
+        self.assertNotIn("20.0 °C".encode(), fahrenheit.data)
         self.assertIn(b">68<", fahrenheit.data)
         self.assertNotIn("· °C".encode(), fahrenheit.data)
 
